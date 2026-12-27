@@ -13,13 +13,13 @@ jobs:
   linux-x64:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --release --workspace
       - run: cargo build --release -p penguinfx-mojo --features cli
       - name: Package
         run: ./scripts/package.sh --platform linux-x64 --bin-dir target/release
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: penguinfx-linux-x64
           path: |
@@ -30,7 +30,7 @@ jobs:
   linux-arm64:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@cross
       - run: |
@@ -38,7 +38,7 @@ jobs:
           cross build --release -p penguinfx-mojo --features cli --target aarch64-unknown-linux-gnu
       - name: Package
         run: ./scripts/package.sh --platform linux-arm64 --bin-dir target/aarch64-unknown-linux-gnu/release
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: penguinfx-linux-arm64
           path: |
@@ -49,13 +49,13 @@ jobs:
   windows-x64:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - run: cargo build --release --workspace
       - name: Package
         shell: bash
         run: ./scripts/package.sh --platform win32-x64 --bin-dir target/release
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: penguinfx-win32-x64
           path: |
@@ -67,7 +67,7 @@ jobs:
     needs: [linux-x64, linux-arm64, windows-x64]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           path: assets
           merge-multiple: true
