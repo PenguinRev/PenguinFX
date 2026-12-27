@@ -297,6 +297,7 @@ fn dispatch(frame: Frame) {
                 "status": frame.status,
                 "body": hex(&frame.body),
             }));
+            crate::cmd::handle(&frame);
         }
         mojo::OP_CLIENT_MESSAGE_RECEIPT => {
             broadcast(json!({

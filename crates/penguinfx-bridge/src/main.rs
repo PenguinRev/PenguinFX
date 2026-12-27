@@ -10,6 +10,7 @@ use std::time::Duration;
 
 mod actions;
 mod catalog;
+mod cmd;
 mod events;
 mod http;
 mod inject;
@@ -35,6 +36,7 @@ fn main() {
             std::process::exit(1);
         }
     };
+    cmd::mark_start();
     pins_load();
     events::init();
     println!("[bridge] listening http://{}", addr);

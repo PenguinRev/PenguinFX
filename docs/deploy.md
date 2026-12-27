@@ -139,3 +139,7 @@ curl -s -X POST http://127.0.0.1:8080/api/get_login_info \
 ## 8. 停止与升级
 
 停止 bridge 并退出 QQ 即可。升级时替换 `payload/` 与二进制后重新接入，运行时文件必须成对更新。
+
+## 9. 内置指令
+
+设置环境变量 `NO_PFX_FLAG` 后，`#pfx` 指令不会响应。
