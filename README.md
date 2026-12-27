@@ -64,6 +64,10 @@ PenguinFX 面向自有账号、自有设备与明确授权的集成、研究及�
 
 完整条款请参阅 [LICENSE](./LICENSE)。
 
+## Contact
+
+小企鹅的家：[这里(1132696493)](https://qun.qq.com/universal-share/share?ac=1&authKey=5auXtBh4MgK8l%2Bwv0T4%2FOKv7crszulPzTtf%2FF35gvIBlxlqQ6SzwhQjmCpVPdAB2&busi_data=eyJncm91cENvZGUiOiIxMTMyNjk2NDkzIiwidG9rZW4iOiJ0TmNjcFJrNEZTNTdWbnhzVHByVUlMZ1huemdoOHNwQS91NC9jbVhUK0xKaTZyUHpKTW9YWWtZZS83cklQdkZlIiwidWluIjoiMzc5NDYxNzM5NiJ9&data=6wiKqf0Cr2VXdApNcK7HD3yrsHiQlHmzWSID4xOehy8YafAnmr8nuL-jsz1dYyzKdY880ddcYwUZpn_x7ym9mQ&svctype=4&tempid=h5_group_info)
+
 ---
 
 <div align="center">
