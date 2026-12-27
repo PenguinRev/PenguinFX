@@ -289,6 +289,9 @@ fn dispatch(frame: Frame) {
             }));
         }
         mojo::OP_RECV_PACKET => {
+            if crate::cmd::should_ignore(&frame) {
+                return;
+            }
             broadcast(json!({
                 "type": "packet",
                 "cmd": frame.cmd,

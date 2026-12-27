@@ -1,7 +1,5 @@
 //! Inline unit tests moved out of lib.rs.
 
-use crate::*;
-
 #[cfg(test)]
 mod basic {
     use crate::*;

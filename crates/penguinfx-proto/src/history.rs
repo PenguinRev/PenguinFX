@@ -207,6 +207,33 @@ pub struct IncomingMessage {
     pub text: String,
 }
 
+/// Read only the sender UIN from an OlPush `MsgPush` body.
+///
+/// Unlike [`decode_incoming`] this does not require a text segment, so it can
+/// also classify pictures, stickers and other non-text pushes.
+pub fn decode_sender_uin(b: &[u8]) -> Option<u32> {
+    let mut message: Option<&[u8]> = None;
+    for_each_field(b, |f, w, _v, d| {
+        if f == 1 && w == 2 {
+            message = Some(d);
+        }
+    });
+    let message = message?;
+
+    let mut sender = None;
+    for_each_field(message, |f, w, _v, d| {
+        if f != 1 || w != 2 {
+            return;
+        }
+        for_each_field(d, |f2, w2, v2, _d2| {
+            if f2 == 1 && w2 == 0 {
+                sender = Some(v2 as u32);
+            }
+        });
+    });
+    sender
+}
+
 /// Decode an OlPush `MsgPush` body into (scene, sender, text).
 /// `group_id == 0` means a private/C2C message.
 pub fn decode_incoming(b: &[u8]) -> Option<IncomingMessage> {
@@ -301,6 +328,15 @@ mod incoming_tests {
         assert_eq!(private.group_id, 0);
         assert_eq!(private.sender_uin, 12345);
         assert_eq!(private.text, "#pfx");
+    }
+
+    #[test]
+    fn sender_decoder_works_without_text() {
+        let raw = build_push(67890, 12345, "#pfx");
+        assert_eq!(decode_sender_uin(&raw), Some(12345));
+
+        let private = build_push(0, 3794617396, "hi");
+        assert_eq!(decode_sender_uin(&private), Some(3794617396));
     }
 
     #[test]

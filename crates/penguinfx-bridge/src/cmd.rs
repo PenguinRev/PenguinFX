@@ -74,6 +74,40 @@ fn reply_body(frame: &Frame) -> Option<String> {
     Some(build_reply(&msg))
 }
 
+/// Read a boolean environment switch. Absent means `default`.
+fn env_flag(name: &str, default: bool) -> bool {
+    match std::env::var(name) {
+        Ok(v) => !matches!(
+            v.trim().to_ascii_lowercase().as_str(),
+            "0" | "false" | "no" | "off"
+        ),
+        Err(_) => default,
+    }
+}
+
+/// Whether this packet was sent by the bot account itself and should be
+/// dropped before it reaches the command layer or any event transport.
+///
+/// Controlled by `IGNORE_SELF_MESSAGE`, on by default.
+pub fn should_ignore(frame: &Frame) -> bool {
+    if !env_flag("IGNORE_SELF_MESSAGE", true) {
+        return false;
+    }
+    if frame.cmd != MSG_PUSH_CMD {
+        return false;
+    }
+    let Some((uin, _)) = crate::session::login_state() else {
+        return false;
+    };
+    if uin == 0 {
+        return false;
+    }
+    match penguinfx_proto::decode_sender_uin(&frame.body) {
+        Some(sender) => sender as u64 == uin,
+        None => false,
+    }
+}
+
 /// Inspect one incoming OlPush packet and answer `#pfx` when it shows up.
 pub fn handle(frame: &Frame) {
     let Some(body) = reply_body(frame) else {

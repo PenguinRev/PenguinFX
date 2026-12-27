@@ -13,7 +13,7 @@ jobs:
     name: linux-x64
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --workspace
@@ -21,7 +21,7 @@ jobs:
       - run: cargo test --workspace
       - name: Package (native payload included)
         run: ./scripts/package.sh --platform linux-x64 --bin-dir target/release
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: penguinfx-linux-x64
           path: |
@@ -33,7 +33,7 @@ jobs:
     name: linux-arm64
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@cross
       - name: Cross build
@@ -42,7 +42,7 @@ jobs:
           cross build --release -p penguinfx-mojo --features cli --target aarch64-unknown-linux-gnu
       - name: Package (native payload included)
         run: ./scripts/package.sh --platform linux-arm64 --bin-dir target/aarch64-unknown-linux-gnu/release
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: penguinfx-linux-arm64
           path: |
@@ -54,7 +54,7 @@ jobs:
     name: win32-x64
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
       - run: cargo build --release --workspace
@@ -62,7 +62,7 @@ jobs:
       - name: Package (native payload included)
         shell: bash
         run: ./scripts/package.sh --platform win32-x64 --bin-dir target/release
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: penguinfx-win32-x64
           path: |
