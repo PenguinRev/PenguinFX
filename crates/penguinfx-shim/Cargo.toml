@@ -1,0 +1,12 @@
+[package]
+name = "penguinfx-shim"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "PenguinFX preload shim: dlopen interception + manual ELF mapping"
+
+[lib]
+name = "penguinfx_shim"
+crate-type = ["cdylib"]
+path = "src/lib.rs"

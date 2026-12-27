@@ -1,0 +1,7 @@
+/target
+/dist
+*.log
+/crates/penguinfx-hook/*.so
+
+__pycache__/
+*.pyc

@@ -1,0 +1,21 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/penguinfx-core",
+    "crates/penguinfx-shim",
+    "crates/penguinfx-mojo",
+    "crates/penguinfx-proto",
+    "crates/penguinfx-bridge",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+authors = ["KokiriKosuzu"]
+
+[profile.release]
+opt-level = 2
+lto = true
+strip = true
+panic = "abort"

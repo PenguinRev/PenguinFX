@@ -1,0 +1,11 @@
+[package]
+name = "penguinfx-mojo"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "PenguinFX mojo pipe client"
+
+[[bin]]
+name = "penguinfx-mojo"
+path = "src/main.rs"

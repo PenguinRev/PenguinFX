@@ -1,0 +1,10 @@
+[package]
+name = "penguinfx-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "PenguinFX shared constants and types"
+
+[lib]
+path = "src/lib.rs"

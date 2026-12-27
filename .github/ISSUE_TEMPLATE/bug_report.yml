@@ -1,0 +1,52 @@
+name: Bug report
+description: 报告 PenguinFX 的缺陷
+title: "[bug] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        请勿在 issue 中粘贴账号凭据、token、cookie、完整日志中的敏感字段。
+  - type: input
+    id: version
+    attributes:
+      label: PenguinFX 版本
+      placeholder: v0.1.0 / commit hash
+    validations:
+      required: true
+  - type: input
+    id: env
+    attributes:
+      label: 环境
+      description: 发行版、内核、Rust 版本、QQ NT 版本、容器或裸机
+      placeholder: Ubuntu 24.04 / Rust 1.99 / QQ NT 6.4.0
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 现象
+      description: 实际发生了什么
+    validations:
+      required: true
+  - type: textarea
+    id: expect
+    attributes:
+      label: 预期
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: 日志
+      description: 已脱敏的日志片段
+      render: shell

@@ -1,0 +1,43 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: taiki-e/install-action@cross
+      - name: Build
+        run: cross build --release --workspace --target x86_64-unknown-linux-gnu
+      - name: Build hook libraries
+        run: make -C crates/penguinfx-hook
+      - name: Package
+        run: ./scripts/package.sh --target x86_64-unknown-linux-gnu
+      - name: Verify packaged sl.so
+        run: |
+          tar -tzf penguinfx-x86_64-unknown-linux-gnu.tar.gz > tar-list.txt
+          grep -qx 'penguinfx-x86_64-unknown-linux-gnu/vendor/sl.so' tar-list.txt
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: penguinfx-x86_64-unknown-linux-gnu
+          path: |
+            penguinfx-x86_64-unknown-linux-gnu.tar.gz
+            penguinfx-x86_64-unknown-linux-gnu.tar.gz.sha256
+          if-no-files-found: error
+          retention-days: 90
+      - uses: softprops/action-gh-release@v2
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          files: |
+            penguinfx-x86_64-unknown-linux-gnu.tar.gz
+            penguinfx-x86_64-unknown-linux-gnu.tar.gz.sha256

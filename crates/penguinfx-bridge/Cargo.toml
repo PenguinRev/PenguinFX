@@ -1,0 +1,19 @@
+[package]
+name = "penguinfx-bridge"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "PenguinFX Milky-compatible HTTP/SSE bridge"
+
+[[bin]]
+name = "penguinfx-bridge"
+path = "src/main.rs"
+
+[dependencies]
+penguinfx-proto = { path = "../penguinfx-proto" }
+cookie = "0.18"
+html-escape = "0.2"
+reqwest = { version = "0.12", default-features = false, features = ["blocking", "rustls-tls", "cookies"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
