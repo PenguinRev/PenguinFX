@@ -13,3 +13,6 @@ path = "src/lib.rs"
 [[bin]]
 name = "penguinfx-hexbody"
 path = "src/bin/hexbody.rs"
+
+[dependencies]
+serde_json = "1"

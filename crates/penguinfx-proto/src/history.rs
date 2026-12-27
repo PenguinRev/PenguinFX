@@ -177,3 +177,142 @@ pub fn decode_read_report_result(b: &[u8]) -> u32 {
 // ---------------------------------------------------------------------------
 // Milky 1.3 support: friends, profiles, group requests, long messages
 // ---------------------------------------------------------------------------
+
+/// Message bodies carry a JSON segment array; keep only the text segments.
+fn text_from_payload(raw: &str) -> String {
+    if let Ok(value) = serde_json::from_str::<serde_json::Value>(raw) {
+        if let Some(items) = value.as_array() {
+            let mut out = String::new();
+            for item in items {
+                if item.get("type").and_then(|v| v.as_str()) == Some("text") {
+                    if let Some(text) = item
+                        .get("data")
+                        .and_then(|d| d.get("text"))
+                        .and_then(|v| v.as_str())
+                    {
+                        out.push_str(text);
+                    }
+                }
+            }
+            return out;
+        }
+    }
+    raw.to_string()
+}
+
+/// A live incoming message reduced to what the built-in command layer needs.
+pub struct IncomingMessage {
+    pub group_id: u32,
+    pub sender_uin: u32,
+    pub text: String,
+}
+
+/// Decode an OlPush `MsgPush` body into (scene, sender, text).
+/// `group_id == 0` means a private/C2C message.
+pub fn decode_incoming(b: &[u8]) -> Option<IncomingMessage> {
+    let mut message: Option<&[u8]> = None;
+    for_each_field(b, |f, w, _v, d| {
+        if f == 1 && w == 2 {
+            message = Some(d);
+        }
+    });
+    let message = message?;
+
+    let mut out = IncomingMessage {
+        group_id: 0,
+        sender_uin: 0,
+        text: String::new(),
+    };
+
+    for_each_field(message, |f, w, _v, d| {
+        if w != 2 {
+            return;
+        }
+        match f {
+            1 => {
+                for_each_field(d, |f2, w2, v2, d2| {
+                    if f2 == 1 && w2 == 0 {
+                        out.sender_uin = v2 as u32;
+                    } else if f2 == 8 && w2 == 2 {
+                        for_each_field(d2, |f3, w3, v3, _| {
+                            if f3 == 1 && w3 == 0 {
+                                out.group_id = v3 as u32;
+                            }
+                        });
+                    }
+                });
+            }
+            3 => {
+                for_each_field(d, |f2, w2, _v2, d2| {
+                    if f2 == 1 && w2 == 2 {
+                        out.text = text_from_payload(&decode_text_elems(d2));
+                    }
+                });
+            }
+            _ => {}
+        }
+    });
+
+    if out.text.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+#[cfg(test)]
+mod incoming_tests {
+    use super::*;
+
+    fn build_push(group_id: u32, sender: u32, text: &str) -> Vec<u8> {
+        let json = format!("[{{\"type\":\"text\",\"data\":{{\"text\":\"{text}\"}}}}]");
+        let mut elem = Vec::new();
+        bytes(1, json.as_bytes(), &mut elem);
+        let mut rich = Vec::new();
+        bytes(1, &elem, &mut rich);
+        let mut content = Vec::new();
+        bytes(2, &rich, &mut content);
+        let mut body = Vec::new();
+        bytes(1, &content, &mut body);
+
+        let mut grp = Vec::new();
+        uint32(1, group_id, &mut grp);
+        let mut response = Vec::new();
+        uint32(1, sender, &mut response);
+        bytes(8, &grp, &mut response);
+
+        let mut message = Vec::new();
+        bytes(1, &response, &mut message);
+        bytes(3, &body, &mut message);
+
+        let mut top = Vec::new();
+        bytes(1, &message, &mut top);
+        top
+    }
+
+    #[test]
+    fn decodes_group_and_private_pushes() {
+        let group = decode_incoming(&build_push(67890, 12345, "#pfx")).unwrap();
+        assert_eq!(group.group_id, 67890);
+        assert_eq!(group.sender_uin, 12345);
+        assert_eq!(group.text, "#pfx");
+
+        let private = decode_incoming(&build_push(0, 12345, "#pfx")).unwrap();
+        assert_eq!(private.group_id, 0);
+        assert_eq!(private.sender_uin, 12345);
+        assert_eq!(private.text, "#pfx");
+    }
+
+    #[test]
+    fn decodes_real_olpush_sample() {
+        let hex = "0ab1020a4308b488b5910e1218755f59326e714e6642563435665a664133674e575470455118e90728b488b5910e3218755f59326e714e6642563435665a664133674e5754704551123708a601180b2094d9cbec0728e5ed0330e5edc3d9063801480b58a7026094d9cbec8780808001e001e5ed038002edaffea7b3dfcfe4d7011ab0010aad010a21080010e5edc3d9061894d9cbec072000280a300038860140024a06e5ae8be4bd93122c0a2a0a285b7b2274797065223a2274657874222c2264617461223a7b2274657874223a2223706678227d7d5d12084a0608a8b97f60001250aa024d08008801be8c0a9a01437800c80100f00100f80100900200ca04023065d2050508a7021000b2060a0a080800100018002000ea060c0801220824de96979780d84ba007edaffea7b3dfcfe4d701";
+        let raw: Vec<u8> = (0..hex.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+            .collect();
+        let msg = decode_incoming(&raw).unwrap();
+        assert_eq!(msg.sender_uin, 3794617396);
+        assert_eq!(msg.group_id, 0);
+        assert_eq!(msg.text, "#pfx");
+    }
+}
