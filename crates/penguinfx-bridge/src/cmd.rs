@@ -34,7 +34,7 @@ fn platform() -> String {
 pub fn status_text() -> String {
     let secs = START.get().map(|t| t.elapsed().as_secs()).unwrap_or(0);
     format!(
-        "PenguinGX 状态\n版本: {}\n平台: {}\n运行时长: {}小时 {}分钟",
+        "PenguinFX 状态\n版本: {}\n平台: {}\n运行时长: {}小时 {}分钟",
         env!("CARGO_PKG_VERSION"),
         platform(),
         secs / 3600,
@@ -119,7 +119,7 @@ mod tests {
     #[test]
     fn status_text_has_version_platform_and_uptime() {
         let text = status_text();
-        assert!(text.starts_with("PenguinGX 状态\n版本: "));
+        assert!(text.starts_with("PenguinFX 状态\n版本: "));
         assert!(text.contains("\n平台: "));
         assert!(text.contains("\n运行时长: "));
         assert!(text.contains("小时 "));
@@ -135,7 +135,7 @@ mod tests {
         };
         let body: serde_json::Value = serde_json::from_str(&build_reply(&group)).unwrap();
         assert_eq!(body["group_id"], 67890);
-        assert!(body["text"].as_str().unwrap().starts_with("PenguinGX 状态"));
+        assert!(body["text"].as_str().unwrap().starts_with("PenguinFX 状态"));
 
         let private = penguinfx_proto::IncomingMessage {
             group_id: 0,
@@ -156,7 +156,7 @@ mod tests {
         assert!(value["text"]
             .as_str()
             .unwrap()
-            .starts_with("PenguinGX 状态"));
+            .starts_with("PenguinFX 状态"));
     }
 
     #[test]
