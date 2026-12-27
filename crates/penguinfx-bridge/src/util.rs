@@ -104,46 +104,12 @@ pub(crate) fn hash_bytes(cmd: &str, data: &[u8]) -> Option<Vec<u8>> {
     Some(bytes)
 }
 
-pub(crate) fn payload_sock() -> String {
-    env::var("PAYLOAD_SOCK").unwrap_or_else(|_| "/tmp/slhook-bridge.sock".to_string())
-}
-
 pub(crate) fn token() -> String {
     env::var("BRIDGE_TOKEN").unwrap_or_default()
 }
 
-pub(crate) fn ask_payload(req: &str) -> String {
-    let mut s = match UnixStream::connect(payload_sock()) {
-        Ok(v) => v,
-        Err(e) => {
-            return serde_json::json!({
-                "ok": false,
-                "retcode": 1500,
-                "message": format!("payload unreachable: {e}"),
-            })
-            .to_string();
-        }
-    };
-    let _ = s.set_read_timeout(Some(std::time::Duration::from_secs(10)));
-    if s.write_all(req.as_bytes()).is_err() || s.write_all(b"\n").is_err() {
-        return serde_json::json!({
-            "ok": false,
-            "retcode": 1500,
-            "message": "payload write failed",
-        })
-        .to_string();
-    }
-    let mut r = BufReader::new(s);
-    let mut line = String::new();
-    if r.read_line(&mut line).is_err() {
-        return serde_json::json!({
-            "ok": false,
-            "retcode": 1500,
-            "message": "payload read failed",
-        })
-        .to_string();
-    }
-    line.trim().to_string()
+pub(crate) fn ask_payload(_req: &str) -> String {
+    crate::session::status_json()
 }
 
 pub(crate) fn extract(raw: &str, key: &str) -> Option<String> {

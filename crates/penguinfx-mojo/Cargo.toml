@@ -9,3 +9,8 @@ description = "PenguinFX mojo pipe client"
 [[bin]]
 name = "penguinfx-mojo"
 path = "src/main.rs"
+required-features = ["cli"]
+
+[features]
+default = []
+cli = []

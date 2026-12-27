@@ -1,35 +1,40 @@
 #!/usr/bin/env bash
-# Assemble a directly deployable release bundle.
+# Assemble a deployable bundle for one platform.
+#
+# The bundle always carries the matching SnowLuma native pair
+# (`.node` + `.so` / `.dll`) from payload/<platform>/.
+# Tests and sources are never included.
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
 TARGET=""
+PLATFORM=""
+BIN_DIR=""
 OUT_DIR="$ROOT"
-DIST_DIR="$ROOT/dist"
 
 usage() {
     cat <<'EOF'
-用法: ./scripts/package.sh [--target <triple>] [--dist <dir>] [--out <dir>]
+用法: ./scripts/package.sh [--platform <id>] [--target <triple>] [--bin-dir <dir>] [--out <dir>]
 
-把 release 二进制、注入库、启动脚本、配置示例和文档打成 tar.gz。
-默认读取 target/release；指定 --target 时读取 target/<triple>/release。
-默认从 dist/ 读取 core/trans；指定 --dist 时可改用其他目录。
+  --platform  linux-x64 | linux-arm64 | win32-x64
+  --target    cargo target triple（用于推导 platform 与 bin 目录）
+  --bin-dir   直接指定二进制目录
+  --out       输出目录，默认仓库根目录
 EOF
 }
 
-die() {
-    printf 'package: %s\n' "$*" >&2
-    exit 1
-}
+die() { printf 'package: %s\n' "$*" >&2; exit 1; }
 
 while (( $# )); do
     case "$1" in
+        --platform) PLATFORM=${2:?missing platform}; shift 2 ;;
+        --platform=*) PLATFORM=${1#*=}; shift ;;
         --target) TARGET=${2:?missing target}; shift 2 ;;
         --target=*) TARGET=${1#*=}; shift ;;
-        --dist) DIST_DIR=${2:?missing dist dir}; shift 2 ;;
-        --dist=*) DIST_DIR=${1#*=}; shift ;;
+        --bin-dir) BIN_DIR=${2:?missing bin dir}; shift 2 ;;
+        --bin-dir=*) BIN_DIR=${1#*=}; shift ;;
         --out) OUT_DIR=${2:?missing out dir}; shift 2 ;;
         --out=*) OUT_DIR=${1#*=}; shift ;;
         -h|--help) usage; exit 0 ;;
@@ -37,72 +42,103 @@ while (( $# )); do
     esac
 done
 
-if [[ -n $TARGET ]]; then
-    BIN_DIR="$ROOT/target/$TARGET/release"
-    NAME="penguinfx-$TARGET"
-else
-    BIN_DIR="$ROOT/target/release"
-    NAME="penguinfx-linux-$(uname -m)"
+if [[ -z $PLATFORM && -n $TARGET ]]; then
+    case "$TARGET" in
+        *windows*) PLATFORM=win32-x64 ;;
+        *aarch64*|*arm64*) PLATFORM=linux-arm64 ;;
+        *) PLATFORM=linux-x64 ;;
+    esac
+fi
+if [[ -z $PLATFORM ]]; then
+    case "$(uname -s)/$(uname -m)" in
+        Linux/x86_64) PLATFORM=linux-x64 ;;
+        Linux/aarch64|Linux/arm64) PLATFORM=linux-arm64 ;;
+        MINGW*/x86_64|MSYS*/x86_64) PLATFORM=win32-x64 ;;
+        *) die "unsupported host: $(uname -s)/$(uname -m); pass --platform" ;;
+    esac
 fi
 
-[[ -d $BIN_DIR ]] || die "missing $BIN_DIR; run cargo build --release first"
-for file in penguinfx-bridge penguinfx-mojo penguinfx-hexbody libpenguinfx_shim.so; do
-    [[ -f $BIN_DIR/$file ]] || die "missing $BIN_DIR/$file"
-done
-for file in libpenguinfx-core.so libpenguinfx-trans.so; do
-    [[ -f $DIST_DIR/$file ]] || die "missing $DIST_DIR/$file; run ./scripts/build.sh first"
-done
-[[ -f $ROOT/vendor/sl.so ]] || die "missing vendor/sl.so (default hook library)"
+case "$PLATFORM" in
+    linux-x64) STEM=snowluma-linux-x64; LIBEXT=so; EXE= ;;
+    linux-arm64) STEM=snowluma-linux-arm64; LIBEXT=so; EXE= ;;
+    win32-x64) STEM=snowluma-win32-x64; LIBEXT=dll; EXE=.exe ;;
+    *) die "unknown platform: $PLATFORM" ;;
+esac
 
+if [[ -z $BIN_DIR ]]; then
+    if [[ -n $TARGET ]]; then BIN_DIR="$ROOT/target/$TARGET/release"; else BIN_DIR="$ROOT/target/release"; fi
+fi
+
+[[ -d $BIN_DIR ]] || die "missing $BIN_DIR; build first"
+[[ -f $BIN_DIR/penguinfx-bridge$EXE ]] || die "missing $BIN_DIR/penguinfx-bridge$EXE"
+[[ -f $BIN_DIR/penguinfx-hexbody$EXE ]] || die "missing $BIN_DIR/penguinfx-hexbody$EXE"
+[[ -f $ROOT/scripts/node-injector/injector.mjs ]] || die "missing injector.mjs"
+[[ -f $ROOT/payload/$PLATFORM/$STEM.node ]] || die "missing payload/$PLATFORM/$STEM.node"
+[[ -f $ROOT/payload/$PLATFORM/$STEM.$LIBEXT ]] || die "missing payload/$PLATFORM/$STEM.$LIBEXT"
+
+NAME="penguinfx-$PLATFORM"
 STAGE=$(mktemp -d)
 trap 'rm -rf -- "$STAGE"' EXIT
 PKG="$STAGE/$NAME"
-mkdir -p "$PKG"/{dist,lib,scripts,configs,docs,tests,vendor}
+mkdir -p "$PKG"/{dist,scripts/node-injector,payload/$PLATFORM,configs,docs}
 
-install -m 755 "$BIN_DIR"/penguinfx-bridge "$PKG/dist/"
-install -m 755 "$BIN_DIR"/penguinfx-mojo "$PKG/dist/"
-install -m 755 "$BIN_DIR"/penguinfx-hexbody "$PKG/dist/"
-install -m 755 "$BIN_DIR"/libpenguinfx_shim.so "$PKG/dist/"
-install -m 755 "$DIST_DIR"/libpenguinfx-core.so "$PKG/lib/"
-install -m 755 "$DIST_DIR"/libpenguinfx-trans.so "$PKG/lib/"
-install -m 755 "$ROOT/vendor/sl.so" "$PKG/vendor/"
-[[ -f $ROOT/vendor/README.md ]] && install -m 644 "$ROOT/vendor/README.md" "$PKG/vendor/"
+copy() { cp -f "$1" "$2"; }
+copy_x() { cp -f "$1" "$2"; chmod 755 "$2"; }
 
-install -m 755 "$ROOT/scripts/up.sh" "$ROOT/scripts/run-bridge.sh" "$ROOT/scripts/inject.sh" "$PKG/scripts/"
-install -m 755 "$ROOT/tests/smoke.sh" "$PKG/tests/"
-install -m 644 "$ROOT/configs/bridge.env.example" "$PKG/configs/"
-install -m 644 "$ROOT/docs/deploy.md" "$ROOT/docs/ability.md" "$PKG/docs/"
-install -m 644 "$ROOT/README.md" "$ROOT/LICENSE" "$PKG/"
+copy_x "$BIN_DIR/penguinfx-bridge$EXE" "$PKG/dist/"
+copy_x "$BIN_DIR/penguinfx-hexbody$EXE" "$PKG/dist/"
+if [[ $PLATFORM != win32-x64 && -f $BIN_DIR/penguinfx-mojo ]]; then
+    copy_x "$BIN_DIR/penguinfx-mojo" "$PKG/dist/"
+fi
+copy "$ROOT/scripts/node-injector/injector.mjs" "$PKG/scripts/node-injector/"
+copy_x "$ROOT/scripts/up.sh" "$PKG/scripts/"
+copy_x "$ROOT/scripts/run-bridge.sh" "$PKG/scripts/"
+copy_x "$ROOT/scripts/container-start.sh" "$PKG/scripts/"
+copy_x "$ROOT/scripts/up.ps1" "$PKG/scripts/"
+copy "$ROOT/payload/$PLATFORM/$STEM.node" "$PKG/payload/$PLATFORM/"
+copy "$ROOT/payload/$PLATFORM/$STEM.$LIBEXT" "$PKG/payload/$PLATFORM/"
+copy "$ROOT/payload/manifest.json" "$PKG/payload/"
+copy "$ROOT/payload/README.md" "$PKG/payload/"
+copy "$ROOT/configs/bridge.env.example" "$PKG/configs/"
+copy "$ROOT/docs/deploy.md" "$PKG/docs/"
+copy "$ROOT/docs/ability.md" "$PKG/docs/"
+copy "$ROOT/README.md" "$PKG/"
+copy "$ROOT/LICENSE" "$PKG/"
 
 mkdir -p "$OUT_DIR"
 TARBALL="$OUT_DIR/$NAME.tar.gz"
 tar -czf "$TARBALL" -C "$STAGE" "$NAME"
 tar -tzf "$TARBALL" >"$STAGE/tar-list.txt"
+
 for path in \
-    dist/penguinfx-bridge \
-    dist/penguinfx-mojo \
-    dist/penguinfx-hexbody \
-    dist/libpenguinfx_shim.so \
-    lib/libpenguinfx-core.so \
-    lib/libpenguinfx-trans.so \
-    vendor/sl.so \
+    "dist/penguinfx-bridge$EXE" \
+    "dist/penguinfx-hexbody$EXE" \
+    scripts/node-injector/injector.mjs \
     scripts/up.sh \
     scripts/run-bridge.sh \
-    scripts/inject.sh \
-    tests/smoke.sh \
+    scripts/container-start.sh \
+    scripts/up.ps1 \
+    "payload/$PLATFORM/$STEM.node" \
+    "payload/$PLATFORM/$STEM.$LIBEXT" \
+    payload/manifest.json \
     configs/bridge.env.example \
     docs/deploy.md \
     docs/ability.md \
     README.md \
     LICENSE; do
-    grep -qx "$NAME/$path" "$STAGE/tar-list.txt" ||
-        die "incomplete package: missing $path"
+    grep -qx "$NAME/$path" "$STAGE/tar-list.txt" || die "incomplete package: missing $path"
 done
-(
-    cd "$OUT_DIR"
-    sha256sum "$NAME.tar.gz" >"$NAME.tar.gz.sha256"
-)
+
+# Never ship tests or sources.
+if grep -qE "^$NAME/(tests|src|crates)/" "$STAGE/tar-list.txt"; then
+    die "package must not contain tests or sources"
+fi
+
+if command -v sha256sum >/dev/null 2>&1; then
+    ( cd "$OUT_DIR" && sha256sum "$NAME.tar.gz" >"$NAME.tar.gz.sha256" )
+else
+    ( cd "$OUT_DIR" && shasum -a 256 "$NAME.tar.gz" >"$NAME.tar.gz.sha256" )
+fi
 
 printf 'package: %s\n' "$TARBALL"
-printf 'size   : %s\n' "$(du -h "$TARBALL" | cut -f1)"
 printf 'sha256 : %s\n' "$(cut -d' ' -f1 "$OUT_DIR/$NAME.tar.gz.sha256")"

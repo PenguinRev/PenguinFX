@@ -1,0 +1,41 @@
+{
+  "source": {
+    "mirror": "https://github.com/zhx57/SnowLuma",
+    "note": "archived upstream snapshot; all public mirrors share identical blobs",
+    "tree": "f7f6b0199b948677f0249e04a00095c170b9d7c9",
+    "last_push": "2026-11-11T04:06:22Z"
+  },
+  "pairing": "addon and library must be taken from the same mirror and the same directory; never mix builds",
+  "files": {
+    "linux-x64/snowluma-linux-x64.node": {
+      "sha256": "2eb32bb3cf660a7027903592f5f52269dfafafe65c1365573953be53d5ad0a98",
+      "git_blob": "815eea394cb0318a28cf5cd8906ba6c8c3b6aed2",
+      "size": 199776
+    },
+    "linux-x64/snowluma-linux-x64.so": {
+      "sha256": "b1f6214f2d2e0c5c9a79661a162c3262bbdb0b827a37a4a9e4af57c6dae05300",
+      "git_blob": "655d2eb0d491de8fa63d52ce78e6ec8211431c55",
+      "size": 404720
+    },
+    "linux-arm64/snowluma-linux-arm64.node": {
+      "sha256": "4459b3d54ce8218bc2777f331d6904784503da3d2284329ec56c7f486b7a9603",
+      "git_blob": "b2c93353cc493ab1e701b464afb4aaf6abeb92c2",
+      "size": 318632
+    },
+    "linux-arm64/snowluma-linux-arm64.so": {
+      "sha256": "fc81ed7b18d380f1a07e18d3bd9f6a887b30af29c3979c5f98ebbdc433525dd9",
+      "git_blob": "7af99e9fdd7c95aadec2d74ff2a5d98b5e5410ff",
+      "size": 326832
+    },
+    "win32-x64/snowluma-win32-x64.node": {
+      "sha256": "5933f089710c9df16e4fb9f970f68855b21942de4d5821ac5636c482ab9e7a79",
+      "git_blob": "252907c2f7eb3ec2ca1677b9bc051d87cb96d18e",
+      "size": 357888
+    },
+    "win32-x64/snowluma-win32-x64.dll": {
+      "sha256": "f74ceddfb451843a6df6a94166fc41751cb3181362d27371474309c5e7f8f5ac",
+      "git_blob": "104cbc4b17fc87a94a3e1584bbdc1a0cd2abfa68",
+      "size": 465920
+    }
+  }
+}

@@ -709,6 +709,40 @@ pub(crate) fn handle(mut stream: TcpStream) {
         handle_sse(stream, auth_ok);
         return;
     }
+    let ws_path = env::var("MILKY_WS_PATH").unwrap_or_else(|_| "/ws".to_string());
+    if method == "GET" && path == ws_path {
+        if !crate::events::ws_enabled() {
+            respond_json(
+                &mut stream,
+                "404 Not Found",
+                &json!({ "status": "failed", "retcode": 1404, "message": "ws transport disabled" }),
+            );
+            return;
+        }
+        if !auth_ok {
+            respond_json(
+                &mut stream,
+                "401 Unauthorized",
+                &json!({ "status": "failed", "retcode": 1401 }),
+            );
+            return;
+        }
+        let upgrade = headers
+            .iter()
+            .any(|(k, v)| k == "upgrade" && v.eq_ignore_ascii_case("websocket"));
+        if !upgrade {
+            respond_json(
+                &mut stream,
+                "400 Bad Request",
+                &json!({ "status": "failed", "retcode": 1400, "message": "websocket upgrade required" }),
+            );
+            return;
+        }
+        if let Err(e) = crate::ws::serve(stream, &headers) {
+            eprintln!("[bridge] ws session ended: {e}");
+        }
+        return;
+    }
     if method == "POST" && path.starts_with("/api/") {
         let action = path[5..].to_string();
         handle_api(&mut stream, &action, &body, auth_ok);

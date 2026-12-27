@@ -2,19 +2,23 @@ use std::env;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream, ToSocketAddrs};
-use std::os::unix::net::UnixStream;
 use std::process::{Command, Stdio};
+use std::sync::mpsc::Sender;
 use std::sync::{mpsc, Mutex};
 use std::thread;
 use std::time::Duration;
 
 mod actions;
 mod catalog;
+mod events;
 mod http;
+mod inject;
 mod mojo;
+mod session;
 mod state;
 mod util;
 mod webnotice;
+mod ws;
 
 pub(crate) use actions::*;
 pub(crate) use catalog::*;
@@ -32,11 +36,25 @@ fn main() {
         }
     };
     pins_load();
+    events::init();
     println!("[bridge] listening http://{}", addr);
-    println!("[bridge] payload socket {}", payload_sock());
+    match inject::payload_pair() {
+        Some((addon, lib)) => {
+            println!("[bridge] payload addon {}", addon.display());
+            println!("[bridge] payload library {}", lib.display());
+        }
+        None => println!("[bridge] payload pair not found for this platform"),
+    }
+
+    session::bootstrap_async();
+
     for conn in listener.incoming() {
         if let Ok(s) = conn {
             thread::spawn(move || handle(s));
         }
     }
 }
+
+// Keep the SSE sender type referenced so the module boundary stays obvious.
+#[allow(dead_code)]
+fn _assert_sender(_: Sender<String>) {}

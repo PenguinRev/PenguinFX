@@ -9,52 +9,63 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  build:
-    name: build (ubuntu-latest)
+  linux-x64:
+    name: linux-x64
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: Swatinem/rust-cache@v2
-      - name: Build full workspace
-        run: cargo build --release --workspace
-      - name: Run tests
-        run: cargo test --workspace
-      - name: Run native offline tests
-        run: make -C crates/penguinfx-hook test-offline
-      - name: Run native offline sanitizers
-        run: make -C crates/penguinfx-hook test-offline TEST_DIR=../../target/native-tests-asan TEST_FLAGS="-O1 -g -std=c++17 -Wall -Wextra -pthread -fsanitize=address,undefined -fno-omit-frame-pointer"
-      - name: Build native split libraries
-        run: make -C crates/penguinfx-hook DIST=../../target/native-offline-build
-      - name: Package deployable bundle
-        run: ./scripts/package.sh --dist target/native-offline-build
+      - run: cargo build --release --workspace
+      - run: cargo build --release -p penguinfx-mojo --features cli
+      - run: cargo test --workspace
+      - name: Package (native payload included)
+        run: ./scripts/package.sh --platform linux-x64 --bin-dir target/release
       - uses: actions/upload-artifact@v4
         with:
-          name: penguinfx-linux-x86_64
+          name: penguinfx-linux-x64
           path: |
-            penguinfx-linux-x86_64.tar.gz
-            penguinfx-linux-x86_64.tar.gz.sha256
+            penguinfx-linux-x64.tar.gz
+            penguinfx-linux-x64.tar.gz.sha256
           if-no-files-found: error
-          retention-days: 14
 
-  cross:
-    name: cross (x86_64-unknown-linux-gnu)
+  linux-arm64:
+    name: linux-arm64
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable
       - uses: taiki-e/install-action@cross
       - name: Cross build
-        run: cross build --release --workspace --target x86_64-unknown-linux-gnu
-      - name: Build hook libraries
-        run: make -C crates/penguinfx-hook
-      - name: Package deployable bundle
-        run: ./scripts/package.sh --target x86_64-unknown-linux-gnu
+        run: |
+          cross build --release --workspace --target aarch64-unknown-linux-gnu
+          cross build --release -p penguinfx-mojo --features cli --target aarch64-unknown-linux-gnu
+      - name: Package (native payload included)
+        run: ./scripts/package.sh --platform linux-arm64 --bin-dir target/aarch64-unknown-linux-gnu/release
       - uses: actions/upload-artifact@v4
         with:
-          name: penguinfx-x86_64-unknown-linux-gnu
+          name: penguinfx-linux-arm64
           path: |
-            penguinfx-x86_64-unknown-linux-gnu.tar.gz
-            penguinfx-x86_64-unknown-linux-gnu.tar.gz.sha256
+            penguinfx-linux-arm64.tar.gz
+            penguinfx-linux-arm64.tar.gz.sha256
           if-no-files-found: error
-          retention-days: 14
+
+  windows-x64:
+    name: win32-x64
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --workspace
+      - run: cargo test --workspace
+      - name: Package (native payload included)
+        shell: bash
+        run: ./scripts/package.sh --platform win32-x64 --bin-dir target/release
+      - uses: actions/upload-artifact@v4
+        with:
+          name: penguinfx-win32-x64
+          path: |
+            penguinfx-win32-x64.tar.gz
+            penguinfx-win32-x64.tar.gz.sha256
+          if-no-files-found: error

@@ -559,19 +559,11 @@ dependencies = [
 ]
 
 [[package]]
-name = "penguinfx-core"
-version = "0.1.0"
-
-[[package]]
 name = "penguinfx-mojo"
 version = "0.1.0"
 
 [[package]]
 name = "penguinfx-proto"
-version = "0.1.0"
-
-[[package]]
-name = "penguinfx-shim"
 version = "0.1.0"
 
 [[package]]

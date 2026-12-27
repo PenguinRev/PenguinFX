@@ -20,7 +20,7 @@ body:
     attributes:
       label: 影响范围
       options:
-        - shim / 注入
+        - 注入 / payload
         - mojo / 管道
         - proto / 协议
         - bridge / API

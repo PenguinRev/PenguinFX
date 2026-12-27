@@ -5,6 +5,9 @@ use serde_json::{json, Value};
 
 pub(crate) fn native_login() -> Option<Value> {
     let pid: u32 = qq_pid().parse().ok()?;
+    if let Some((uin, true)) = crate::session::login_state() {
+        return Some(json!({ "user_id": uin, "nickname": "" }));
+    }
     let mut m = mojo::Mojo::connect(pid, "control").ok()?;
     let uin = m.wait_login()?;
     if uin == 0 {
