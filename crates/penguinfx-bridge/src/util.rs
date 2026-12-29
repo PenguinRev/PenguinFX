@@ -51,57 +51,42 @@ pub(crate) fn raw_send(pid: u32, cmd: &str, req: &[u8]) -> Option<Vec<u8>> {
 }
 
 pub(crate) fn hex_upper(b: &[u8]) -> String {
-    let mut out = String::with_capacity(b.len() * 2);
-    for x in b {
-        out.push_str(&format!("{:02X}", x));
-    }
-    out
+    hex::encode_upper(b)
 }
 
-pub(crate) fn hash_file(cmd: &str, path: &str) -> Option<Vec<u8>> {
-    let out = Command::new(cmd).arg(path).output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
-    let hex = text.split_whitespace().next()?;
-    let mut bytes = Vec::with_capacity(hex.len() / 2);
-    let b = hex.as_bytes();
-    let mut i = 0;
-    while i + 1 < b.len() {
-        let hi = (b[i] as char).to_digit(16)? as u8;
-        let lo = (b[i + 1] as char).to_digit(16)? as u8;
-        bytes.push((hi << 4) | lo);
-        i += 2;
-    }
-    Some(bytes)
+/// MD5 of a byte slice.
+pub(crate) fn md5_bytes(data: &[u8]) -> Vec<u8> {
+    let digest: [u8; 16] = md5::compute(data).into();
+    digest.to_vec()
 }
 
-pub(crate) fn hash_bytes(cmd: &str, data: &[u8]) -> Option<Vec<u8>> {
-    let mut child = Command::new(cmd)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .ok()?;
-    if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(data).ok()?;
+/// Hash a file without loading it whole: uploads can be large, and the
+/// previous implementation streamed through `md5sum`.
+pub(crate) fn md5_file(path: &str) -> Option<Vec<u8>> {
+    let mut context = md5::Context::new();
+    stream_file(path, |chunk| context.consume(chunk))?;
+    let digest: [u8; 16] = context.finalize().into();
+    Some(digest.to_vec())
+}
+
+pub(crate) fn sha1_file(path: &str) -> Option<Vec<u8>> {
+    let mut context = ring::digest::Context::new(&ring::digest::SHA1_FOR_LEGACY_USE_ONLY);
+    stream_file(path, |chunk| context.update(chunk))?;
+    Some(context.finish().as_ref().to_vec())
+}
+
+/// Feed a file to `sink` in fixed-size chunks.
+fn stream_file(path: &str, mut sink: impl FnMut(&[u8])) -> Option<()> {
+    let mut file = std::fs::File::open(path).ok()?;
+    let mut buffer = vec![0u8; 256 * 1024];
+    loop {
+        let read = file.read(&mut buffer).ok()?;
+        if read == 0 {
+            break;
+        }
+        sink(&buffer[..read]);
     }
-    let out = child.wait_with_output().ok()?;
-    if !out.status.success() {
-        return None;
-    }
-    let text = String::from_utf8_lossy(&out.stdout);
-    let hex = text.split_whitespace().next()?;
-    let mut bytes = Vec::with_capacity(hex.len() / 2);
-    let b = hex.as_bytes();
-    let mut i = 0;
-    while i + 1 < b.len() {
-        let hi = (b[i] as char).to_digit(16)? as u8;
-        let lo = (b[i + 1] as char).to_digit(16)? as u8;
-        bytes.push((hi << 4) | lo);
-        i += 2;
-    }
-    Some(bytes)
+    Some(())
 }
 
 pub(crate) fn token() -> String {
@@ -150,44 +135,34 @@ pub(crate) fn scene_peer(body: &str) -> Option<(String, u32)> {
 }
 
 pub(crate) fn gunzip_bytes(data: &[u8]) -> Option<Vec<u8>> {
-    let mut child = Command::new("gzip")
-        .arg("-dc")
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
+    let mut out = Vec::new();
+    flate2::read::MultiGzDecoder::new(data)
+        .read_to_end(&mut out)
         .ok()?;
-    child.stdin.take()?.write_all(data).ok()?;
-    let out = child.wait_with_output().ok()?;
-    if !out.status.success() || out.stdout.is_empty() {
+    if out.is_empty() {
         return None;
     }
-    Some(out.stdout)
+    Some(out)
 }
 
 pub(crate) fn decode_base64(s: &str) -> Option<Vec<u8>> {
-    let mut out = Vec::new();
-    let mut buf: u32 = 0;
-    let mut bits = 0u32;
-    for c in s.bytes() {
-        let v = match c {
-            b'A'..=b'Z' => c - b'A',
-            b'a'..=b'z' => c - b'a' + 26,
-            b'0'..=b'9' => c - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            b'=' => break,
-            b'\n' | b'\r' | b' ' | b'\t' => continue,
-            _ => return None,
-        } as u32;
-        buf = (buf << 6) | v;
-        bits += 6;
-        if bits >= 8 {
-            bits -= 8;
-            out.push((buf >> bits) as u8);
-        }
+    use base64::engine::general_purpose::STANDARD;
+    use base64::Engine as _;
+
+    // Callers hand us data URIs and user-supplied payloads: whitespace is
+    // ignored and the first `=` ends the payload, which is what the previous
+    // hand-rolled decoder did. Everything else is left to the crate.
+    let mut cleaned: String = s.chars().filter(|c| !c.is_ascii_whitespace()).collect();
+    if let Some(pos) = cleaned.find('=') {
+        cleaned.truncate(pos);
     }
-    Some(out)
+    if cleaned.is_empty() {
+        return Some(Vec::new());
+    }
+    while cleaned.len() % 4 != 0 {
+        cleaned.push('=');
+    }
+    STANDARD.decode(cleaned.as_bytes()).ok()
 }
 
 pub(crate) fn load_uri(uri: &str) -> Option<Vec<u8>> {
@@ -210,6 +185,14 @@ pub(crate) fn load_uri(uri: &str) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// SHA-1 of a byte slice, used only to state expectations here. Production
+    /// code always hashes files through `sha1_file`.
+    fn sha1_bytes(data: &[u8]) -> Vec<u8> {
+        ring::digest::digest(&ring::digest::SHA1_FOR_LEGACY_USE_ONLY, data)
+            .as_ref()
+            .to_vec()
+    }
 
     #[test]
     fn extract_reads_typed_values() {
@@ -234,5 +217,60 @@ mod tests {
             Some("abc")
         );
         assert_eq!(jstr(r#"{"peer_id":null}"#, "peer_id"), None);
+    }
+
+    #[test]
+    fn hashes_match_known_vectors() {
+        assert_eq!(
+            hex::encode(md5_bytes(b"abc")),
+            "900150983cd24fb0d6963f7d28e17f72"
+        );
+        assert_eq!(
+            hex::encode(sha1_bytes(b"abc")),
+            "a9993e364706816aba3e25717850c26c9cd0d89d"
+        );
+    }
+
+    #[test]
+    fn base64_decoder_keeps_the_old_tolerance() {
+        assert_eq!(decode_base64("aGVsbG8=").as_deref(), Some(&b"hello"[..]));
+        assert_eq!(decode_base64("aGVs bG8").as_deref(), Some(&b"hello"[..]));
+        assert_eq!(
+            decode_base64("aGVsbG8=trailing").as_deref(),
+            Some(&b"hello"[..])
+        );
+        assert!(decode_base64("a!!!").is_none());
+    }
+
+    #[test]
+    fn gunzip_round_trips_and_rejects_garbage() {
+        use flate2::write::GzEncoder;
+        use flate2::Compression;
+
+        let mut encoder = GzEncoder::new(Vec::new(), Compression::default());
+        encoder.write_all(b"penguin").unwrap();
+        let compressed = encoder.finish().unwrap();
+
+        assert_eq!(gunzip_bytes(&compressed).as_deref(), Some(&b"penguin"[..]));
+        assert!(gunzip_bytes(b"not gzip at all").is_none());
+    }
+
+    #[test]
+    fn file_hashes_stream_like_the_byte_hashes() {
+        let path = std::env::temp_dir().join("pfx-hash-stream-test.bin");
+        let data: Vec<u8> = (0..300 * 1024).map(|i| (i % 251) as u8).collect();
+        std::fs::write(&path, &data).unwrap();
+        let name = path.to_string_lossy().to_string();
+
+        assert_eq!(md5_file(&name).unwrap(), md5_bytes(&data));
+        assert_eq!(sha1_file(&name).unwrap(), sha1_bytes(&data));
+
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn missing_file_hashes_to_none() {
+        assert!(md5_file("/nonexistent/pfx-test-file").is_none());
+        assert!(sha1_file("/nonexistent/pfx-test-file").is_none());
     }
 }

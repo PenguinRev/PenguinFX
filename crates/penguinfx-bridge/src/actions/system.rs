@@ -45,10 +45,7 @@ pub(crate) fn upload_avatar(pid: u32, uin: u64, data: &[u8], command_id: u32, ex
     if data.is_empty() {
         return false;
     }
-    let md5 = match hash_bytes("md5sum", data) {
-        Some(v) => v,
-        None => return false,
-    };
+    let md5 = md5_bytes(data);
     let sess_body = match raw_send(
         pid,
         "HttpConn.0x6ff_501",
