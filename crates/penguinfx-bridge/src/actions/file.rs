@@ -418,8 +418,8 @@ pub(crate) fn act_upload_group_file(body: &str) -> Option<Value> {
         eprintln!("upload: empty file");
         return None;
     }
-    let sha1 = hash_file("sha1sum", &path)?;
-    let md5 = hash_file("md5sum", &path)?;
+    let sha1 = sha1_file(&path)?;
+    let md5 = md5_file(&path)?;
     eprintln!(
         "upload: size={} sha1={} md5={}",
         size,
@@ -499,7 +499,7 @@ pub(crate) fn act_upload_group_file(body: &str) -> Option<Value> {
             let n = std::cmp::min(1024 * 1024, (size - offset) as usize);
             let mut chunk = vec![0u8; n];
             f.read_exact(&mut chunk).ok()?;
-            let chunk_md5 = hash_bytes("md5sum", &chunk)?;
+            let chunk_md5 = md5_bytes(&chunk);
             let head = penguinfx_proto::encode_highway_head(
                 &uin.to_string(),
                 71,
@@ -593,7 +593,7 @@ pub(crate) fn hash_head_md5(path: &str, limit: usize) -> Option<Vec<u8>> {
             break;
         }
     }
-    hash_bytes("md5sum", &buf[..got])
+    Some(md5_bytes(&buf[..got]))
 }
 
 pub(crate) fn act_upload_private_file(body: &str) -> Option<Value> {
@@ -619,8 +619,8 @@ pub(crate) fn act_upload_private_file(body: &str) -> Option<Value> {
     if size == 0 {
         return None;
     }
-    let sha1 = hash_file("sha1sum", &path)?;
-    let md5 = hash_file("md5sum", &path)?;
+    let sha1 = sha1_file(&path)?;
+    let md5 = md5_file(&path)?;
     let md5_10m = hash_head_md5(&path, 10 * 1024 * 1024)?;
     let pre = oidb_env(
         pid,
@@ -703,7 +703,7 @@ pub(crate) fn act_upload_private_file(body: &str) -> Option<Value> {
             let n = std::cmp::min(1024 * 1024, (size - offset) as usize);
             let mut chunk = vec![0u8; n];
             f.read_exact(&mut chunk).ok()?;
-            let chunk_md5 = hash_bytes("md5sum", &chunk)?;
+            let chunk_md5 = md5_bytes(&chunk);
             let head = penguinfx_proto::encode_highway_head(
                 &self_uin.to_string(),
                 95,
