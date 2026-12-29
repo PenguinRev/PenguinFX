@@ -29,18 +29,66 @@ PenguinFX 支持 Linux x86_64 / aarch64 与 Windows x64。本文只讲怎么跑�
 
 ## 3. 配置
 
+配置有两层：`config.toml` 是结构，环境变量是显式覆盖。
+
 ```bash
-cp configs/bridge.env.example configs/bridge.env
+cp configs/config.toml.example configs/config.toml   # 可选
+cp configs/bridge.env.example configs/bridge.env     # 覆盖层
 ```
 
-| 变量 | 说明 |
-| --- | --- |
-| `BRIDGE_ADDR` | 监听地址，默认 `127.0.0.1:8080` |
-| `BRIDGE_TOKEN` | 调用令牌，建议始终设置 |
-| `QQ_PID` | 目标 QQ 主进程，`up.sh` 会自动写入 |
-| `PFX_PAYLOAD_DIR` | 运行时文件目录，默认 `./payload` |
-| `PFX_NODE_BIN` | node 可执行文件，默认 `node` |
-| `PFX_INJECT_ON_START` | `0` 表示启动时不自动接入 |
+优先级从低到高：内置默认 < `config.toml` < 环境变量。环境变量只在真的设置过时才覆盖，没设置不会清空文件里的值；只有令牌是例外，显式写成空串就是关闭鉴权。
+
+`config.toml` 的 `[server]` 段：
+
+| 字段 | 环境变量 | 说明 |
+| --- | --- | --- |
+| `addr` | `BRIDGE_ADDR` | 监听地址，默认 `127.0.0.1:8080` |
+| `token` | `BRIDGE_TOKEN` | 默认令牌，建议始终设置 |
+| `transports` | `MILKY_TRANSPORT` | `sse` / `ws` / `webhook`，可组合 |
+| `ws_path` | `MILKY_WS_PATH` | WebSocket 路径，默认 `/ws` |
+| `webhook_url` | `MILKY_WEBHOOK_URL` | 默认 webhook 目标 |
+| `webhook_token` | `MILKY_WEBHOOK_TOKEN` | webhook 鉴权 |
+| `pins_file` | `PINS_FILE` | peer pin 存储，空表示临时目录 |
+| `event_queue` | `PFX_EVENT_QUEUE` | 每个订阅者的队列深度，默认 1024 |
+| `ignore_self_message` | `IGNORE_SELF_MESSAGE` | 自消息事件策略，默认 `true` |
+| `dispatch` | `PFX_DISPATCH` | 分发模式：`broadcast`（默认）或 `balance` |
+
+接入相关的环境变量仍直接读取：`QQ_PID`、`PFX_PAYLOAD_DIR`、`PFX_NODE_BIN`、`PFX_INJECTOR_JS`、`PFX_INJECT_ON_START`、`PFX_LOGIN_UIN`、`NO_PFX_FLAG`。
+
+### 3.1 多个下游 bot
+
+同一个 QQ 账号可以接多个下游 bot。每个 `[[instance]]` 是一个下游客户端，用各自的令牌区分：
+
+```toml
+[server]
+token = "root-token"
+transports = ["sse"]
+
+[[instance]]
+id = "main"
+token = "main-token"
+
+[[instance]]
+id = "shadow"
+token = "shadow-token"
+transports = ["webhook"]
+webhook_url = "http://127.0.0.1:9001/event"
+ignore_self_message = false
+```
+
+要点：
+
+- 分发模式由 `dispatch` 决定。`broadcast` 每条事件发给所有下游；`balance` 每条事件只发给一个下游，按 `weight`（或等价的 `rps`）选。默认广播——桥接层不该悄悄让某些 bot 收不到消息。
+- `balance` 的权重是平滑加权轮询，比例精确、不需要随机数，也不会出现某个实例连续吃满。权重相同的两个实例，六条事件正好 3:3；2:1 则是 4:2。
+- 权重可以用 `rps` 写，表示期望每秒处理的事件数，`rps = 20` 与 `weight = 20` 等价；两者同时写会被拒绝，避免歧义。
+- 均衡只在当前能收事件的实例之间选：没有连接、或对自消息设置了抑制的实例不会成为候选，避免把事件投给一个收不到的 bot。
+- 日志每分钟会报每个实例的实际投递条数与每秒速率，调权重时以这个实测值为准，不要凭感觉。
+- 令牌是唯一的路由键，请求里不多带字段，事件体也不加实例标记。每个订阅者收到的是逐字节相同的事件。
+- 广播是并发的，各自独立队列，一个慢下游不会拖住其他下游；队列满时丢事件并计数，只在日志里体现。
+- 声明的实例必须使用互不相同的令牌，否则 bridge 拒绝启动——共用令牌会让身份无法判定。
+- 不写任何 `[[instance]]` 时只有一个隐式实例 `default`，行为与单 bot 版本完全一致。
+- 实例字段可用 `PFX_INSTANCE_<ID>_<KEY>` 覆盖，`<ID>` 大写且非字母数字换成下划线，例如 `PFX_INSTANCE_MAIN_TOKEN`。
+- 鉴权全部为空时视为本地免鉴权，所有请求归第一个实例。
 
 ## 4. 启动
 

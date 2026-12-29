@@ -1,16 +1,16 @@
-use std::env;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream, ToSocketAddrs};
 use std::process::Command;
 use std::sync::mpsc::Sender;
-use std::sync::{mpsc, Mutex};
+use std::sync::Mutex;
 use std::thread;
 use std::time::Duration;
 
 mod actions;
 mod catalog;
 mod cmd;
+mod config;
 mod events;
 mod http;
 mod inject;
@@ -28,7 +28,19 @@ pub(crate) use state::*;
 pub(crate) use util::*;
 
 fn main() {
-    let addr = env::var("BRIDGE_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".to_string());
+    // Configuration first: `config.toml` with the environment as an explicit
+    // override layer. A rejected configuration is fatal before any socket is
+    // opened, so a half-valid multi-instance setup never starts.
+    let runtime = match config::load() {
+        Ok(rt) => rt,
+        Err(e) => {
+            eprintln!("[bridge] configuration rejected: {e}");
+            std::process::exit(2);
+        }
+    };
+    let addr = runtime.addr.clone();
+    config::install(runtime);
+
     let listener = match TcpListener::bind(&addr) {
         Ok(l) => l,
         Err(e) => {

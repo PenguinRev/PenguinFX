@@ -1,0 +1,85 @@
+# PenguinFX bridge configuration.
+#
+# Copy to configs/config.toml (or point PFX_CONFIG at a path).
+# Precedence, lowest to highest:
+#
+#     built-in defaults  <  this file  <  environment
+#
+# An environment variable only overrides when it is present; an absent one
+# never clears a value written here. Tokens are the exception — an explicitly
+# empty token is meaningful and disables authentication.
+#
+# One QQ account, many downstream bots. Each [[instance]] is one downstream
+# client identified by its own token. Events are broadcast concurrently to
+# every attached subscriber with the payload left untouched; the bridge never
+# decides which bot should answer.
+
+[server]
+# Listen address. Env: BRIDGE_ADDR
+addr = "127.0.0.1:8080"
+
+# Default token. Env: BRIDGE_TOKEN
+# Empty means authentication is off (single-user local setup).
+token = "change-me"
+
+# Event transports: sse, ws, webhook, comma separated in env form.
+# Env: MILKY_TRANSPORT
+transports = ["sse"]
+
+# WebSocket path. Env: MILKY_WS_PATH
+ws_path = "/ws"
+
+# Default webhook target, inherited by instances that select the webhook
+# transport. Env: MILKY_WEBHOOK_URL / MILKY_WEBHOOK_TOKEN
+webhook_url = ""
+webhook_token = ""
+
+# peer pin storage. Empty means $TMPDIR/penguinfx-pins.txt. Env: PINS_FILE
+pins_file = ""
+
+# Per-subscriber queue depth. A stalled consumer loses events instead of
+# growing memory; the loss is counted in the log, never in the payload.
+# Env: PFX_EVENT_QUEUE
+event_queue = 1024
+
+# Default for the bridge's own #pfx reply and for instances that do not
+# override it. Env: IGNORE_SELF_MESSAGE
+ignore_self_message = true
+
+# How one event reaches the downstream bots.
+#   broadcast - everyone gets every event (default)
+#   balance   - exactly one instance gets each event, chosen by weight
+# Env: PFX_DISPATCH
+dispatch = "broadcast"
+
+# --- Downstream bots -------------------------------------------------------
+#
+# No [[instance]] block at all means one implicit instance named "default"
+# that inherits every value above — identical to the single-bot build.
+#
+# Declaring instances requires distinct tokens: the token is the only routing
+# key, so two instances sharing one token would be ambiguous and the bridge
+# refuses to start.
+#
+# [[instance]]
+# id = "main"
+# token = "main-token"
+# transports = ["sse", "ws"]
+# ignore_self_message = true
+# Share of events in balance mode. `rps` is the same number written as a
+# target rate, so a bot expected to handle 20 events per second gets 20.
+# Set one of them, not both; both default to an even split.
+# rps = 20
+#
+# [[instance]]
+# id = "shadow"
+# token = "shadow-token"
+# transports = ["webhook"]
+# webhook_url = "http://127.0.0.1:9001/event"
+# webhook_token = "shadow-hook-token"
+# ignore_self_message = false
+# weight = 5
+#
+# Instance fields may also be overridden from the environment with
+# PFX_INSTANCE_<ID>_<KEY>, where <ID> is upper-cased with non-alphanumerics
+# replaced by underscores, for example PFX_INSTANCE_MAIN_TOKEN.
