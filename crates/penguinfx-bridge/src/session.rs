@@ -42,7 +42,7 @@ fn set_status(pid: u32, injected: bool, method: &str, error: &str) {
 }
 
 fn broadcast(value: Value) {
-    crate::events::publish(value);
+    crate::events::publish_json(&value);
 }
 
 fn hex(bytes: &[u8]) -> String {
@@ -285,18 +285,23 @@ fn dispatch(frame: Frame) {
             }));
         }
         mojo::OP_RECV_PACKET => {
-            if crate::cmd::should_ignore(&frame) {
-                return;
-            }
-            broadcast(json!({
+            // One account, many downstreams. The packet is broadcast once and
+            // unchanged; each instance decides for itself whether it wants to
+            // see its own account's messages.
+            let self_sent = crate::cmd::is_self_sent(&frame);
+            let text = json!({
                 "type": "packet",
                 "cmd": frame.cmd,
                 "uin": frame.msg,
                 "seq": frame.value0,
                 "status": frame.status,
                 "body": hex(&frame.body),
-            }));
-            crate::cmd::handle(&frame);
+            })
+            .to_string();
+            crate::events::publish_packet(&text, self_sent);
+            if !crate::cmd::should_ignore(&frame) {
+                crate::cmd::handle(&frame);
+            }
         }
         mojo::OP_CLIENT_MESSAGE_RECEIPT => {
             broadcast(json!({

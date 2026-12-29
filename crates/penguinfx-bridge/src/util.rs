@@ -1,5 +1,7 @@
 //! Small shared helpers: JSON, hashing, Mojo/OIDB plumbing, payload socket.
 
+use std::env;
+
 use crate::*;
 
 pub(crate) fn qq_pid() -> String {
@@ -87,10 +89,6 @@ fn stream_file(path: &str, mut sink: impl FnMut(&[u8])) -> Option<()> {
         sink(&buffer[..read]);
     }
     Some(())
-}
-
-pub(crate) fn token() -> String {
-    env::var("BRIDGE_TOKEN").unwrap_or_default()
 }
 
 pub(crate) fn ask_payload(_req: &str) -> String {

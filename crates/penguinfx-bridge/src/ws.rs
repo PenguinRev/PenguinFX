@@ -5,7 +5,6 @@
 
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
-use std::sync::mpsc::{self, Sender};
 use std::time::Duration;
 
 const GUID: &str = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11";
@@ -83,7 +82,7 @@ fn header<'a>(headers: &'a [(String, String)], name: &str) -> Option<&'a str> {
 }
 
 /// Upgrade an HTTP request to WebSocket and stream events from `rx`.
-pub fn serve(mut stream: TcpStream, headers: &[(String, String)]) -> io::Result<()> {
+pub fn serve(mut stream: TcpStream, headers: &[(String, String)], inst: usize) -> io::Result<()> {
     let key = header(headers, "sec-websocket-key")
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing ws key"))?;
     let accept = accept_key(&key);
@@ -93,8 +92,7 @@ pub fn serve(mut stream: TcpStream, headers: &[(String, String)]) -> io::Result<
     stream.write_all(handshake.as_bytes())?;
     stream.flush()?;
 
-    let (tx, rx) = mpsc::channel::<String>();
-    let ws_id = crate::events::register_ws(tx);
+    let (ws_id, rx) = crate::events::register(crate::events::Kind::Ws, inst);
 
     stream.set_read_timeout(Some(Duration::from_millis(250)))?;
     let mut closed = false;
@@ -135,12 +133,9 @@ pub fn serve(mut stream: TcpStream, headers: &[(String, String)]) -> io::Result<
         }
     }
 
-    crate::events::unregister_ws(ws_id);
+    crate::events::unregister(ws_id);
     Ok(())
 }
-
-#[allow(dead_code)]
-pub fn _sender_type(_: Sender<String>) {}
 
 #[cfg(test)]
 mod tests {

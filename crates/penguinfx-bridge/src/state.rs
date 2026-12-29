@@ -1,11 +1,20 @@
-//! Process-wide mutable state: SSE subscribers, peer pins and last-sent records.
+//! Process-wide mutable state: peer pins and last-sent records.
+//!
+//! Event subscribers are not here: they are per downstream instance and live
+//! in `events`.
 
 use crate::*;
 
-pub(crate) static SUBS: Mutex<Vec<mpsc::Sender<String>>> = Mutex::new(Vec::new());
 pub(crate) static PINS: Mutex<Vec<String>> = Mutex::new(Vec::new());
 pub(crate) fn pins_path() -> String {
-    env::var("PINS_FILE").unwrap_or_else(|_| std::env::temp_dir().join("penguinfx-pins.txt").to_string_lossy().to_string())
+    let configured = crate::config::pins_file();
+    if !configured.trim().is_empty() {
+        return configured;
+    }
+    std::env::temp_dir()
+        .join("penguinfx-pins.txt")
+        .to_string_lossy()
+        .to_string()
 }
 pub(crate) fn pins_load() {
     if let Ok(text) = std::fs::read_to_string(pins_path()) {

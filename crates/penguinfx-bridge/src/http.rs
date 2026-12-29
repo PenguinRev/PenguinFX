@@ -658,27 +658,14 @@ pub(crate) fn read_request(
     ))
 }
 
-pub(crate) fn handle_sse(mut stream: TcpStream, auth_ok: bool) {
-    if !auth_ok {
-        respond_json(
-            &mut stream,
-            "401 Unauthorized",
-            &json!({ "status": "failed", "retcode": 1401 }),
-        );
-        return;
-    }
-    let (tx, rx) = mpsc::channel::<String>();
-    {
-        match SUBS.lock() {
-            Ok(mut v) => v.push(tx),
-            Err(_) => return,
-        }
-    }
+pub(crate) fn handle_sse(mut stream: TcpStream, inst: usize) {
     let head = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n";
     if stream.write_all(head.as_bytes()).is_err() {
         return;
     }
     let _ = stream.flush();
+
+    let (sub_id, rx) = crate::events::register(crate::events::Kind::Sse, inst);
     while let Ok(line) = rx.recv() {
         if stream
             .write_all(format!("data: {}\n\n", line).as_bytes())
@@ -688,6 +675,36 @@ pub(crate) fn handle_sse(mut stream: TcpStream, auth_ok: bool) {
         }
         let _ = stream.flush();
     }
+    crate::events::unregister(sub_id);
+}
+
+fn bearer_token(headers: &[(String, String)]) -> Option<&str> {
+    headers
+        .iter()
+        .find(|(k, _)| k == "authorization")
+        .and_then(|(_, v)| v.strip_prefix("Bearer "))
+        .map(|s| s.trim())
+}
+
+/// Resolve a request to one downstream instance.
+///
+/// The token is the only routing key, so nothing is added to the request or
+/// the payload: a downstream keeps talking plain Milky. When no token is
+/// configured anywhere, authentication is off and every request belongs to
+/// the first instance, exactly as in the single-bot build.
+fn resolve_instance(headers: &[(String, String)]) -> Option<usize> {
+    let rt = crate::config::runtime();
+    if rt.instances.iter().all(|i| i.token.is_empty()) {
+        return Some(0);
+    }
+    let token = bearer_token(headers)?;
+    rt.instances.iter().position(|i| i.token == token)
+}
+
+fn uses(idx: usize, transport: &str) -> bool {
+    crate::config::instance(idx)
+        .map(|i| i.uses(transport))
+        .unwrap_or(false)
 }
 
 pub(crate) fn handle(mut stream: TcpStream) {
@@ -695,38 +712,49 @@ pub(crate) fn handle(mut stream: TcpStream) {
         Some(v) => v,
         None => return,
     };
-    let want = token();
-    let auth_ok = want.is_empty()
-        || headers
-            .iter()
-            .any(|(k, v)| k == "authorization" && v == &format!("Bearer {}", want));
+    let inst = resolve_instance(&headers);
 
     if method == "GET" && path == "/health" {
         respond_json(&mut stream, "200 OK", &json!({ "status": "ok" }));
         return;
     }
     if method == "GET" && (path == "/event" || path == "/events") {
-        handle_sse(stream, auth_ok);
-        return;
-    }
-    let ws_path = env::var("MILKY_WS_PATH").unwrap_or_else(|_| "/ws".to_string());
-    if method == "GET" && path == ws_path {
-        if !crate::events::ws_enabled() {
-            respond_json(
+        match inst {
+            Some(idx) if uses(idx, "sse") => handle_sse(stream, idx),
+            Some(_) => respond_json(
                 &mut stream,
                 "404 Not Found",
-                &json!({ "status": "failed", "retcode": 1404, "message": "ws transport disabled" }),
-            );
-            return;
-        }
-        if !auth_ok {
-            respond_json(
+                &json!({ "status": "failed", "retcode": 1404, "message": "sse transport disabled" }),
+            ),
+            None => respond_json(
                 &mut stream,
                 "401 Unauthorized",
                 &json!({ "status": "failed", "retcode": 1401 }),
-            );
-            return;
+            ),
         }
+        return;
+    }
+    let ws_path = crate::config::ws_path();
+    if method == "GET" && path == ws_path {
+        let idx = match inst {
+            Some(idx) if uses(idx, "ws") => idx,
+            Some(_) => {
+                respond_json(
+                    &mut stream,
+                    "404 Not Found",
+                    &json!({ "status": "failed", "retcode": 1404, "message": "ws transport disabled" }),
+                );
+                return;
+            }
+            None => {
+                respond_json(
+                    &mut stream,
+                    "401 Unauthorized",
+                    &json!({ "status": "failed", "retcode": 1401 }),
+                );
+                return;
+            }
+        };
         let upgrade = headers
             .iter()
             .any(|(k, v)| k == "upgrade" && v.eq_ignore_ascii_case("websocket"));
@@ -738,14 +766,14 @@ pub(crate) fn handle(mut stream: TcpStream) {
             );
             return;
         }
-        if let Err(e) = crate::ws::serve(stream, &headers) {
+        if let Err(e) = crate::ws::serve(stream, &headers, idx) {
             eprintln!("[bridge] ws session ended: {e}");
         }
         return;
     }
     if method == "POST" && path.starts_with("/api/") {
         let action = path[5..].to_string();
-        handle_api(&mut stream, &action, &body, auth_ok);
+        handle_api(&mut stream, &action, &body, inst.is_some());
         return;
     }
     respond_json(

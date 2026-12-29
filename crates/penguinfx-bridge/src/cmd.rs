@@ -74,25 +74,12 @@ fn reply_body(frame: &Frame) -> Option<String> {
     Some(build_reply(&msg))
 }
 
-/// Read a boolean environment switch. Absent means `default`.
-fn env_flag(name: &str, default: bool) -> bool {
-    match std::env::var(name) {
-        Ok(v) => !matches!(
-            v.trim().to_ascii_lowercase().as_str(),
-            "0" | "false" | "no" | "off"
-        ),
-        Err(_) => default,
-    }
-}
-
-/// Whether this packet was sent by the bot account itself and should be
-/// dropped before it reaches the command layer or any event transport.
+/// Whether this packet was sent by the bot account itself.
 ///
-/// Controlled by `IGNORE_SELF_MESSAGE`, on by default.
-pub fn should_ignore(frame: &Frame) -> bool {
-    if !env_flag("IGNORE_SELF_MESSAGE", true) {
-        return false;
-    }
+/// Used twice: the command layer stays silent for such packets, and each
+/// downstream instance decides through its own `ignore_self_message` whether
+/// the event should reach it.
+pub fn is_self_sent(frame: &Frame) -> bool {
     if frame.cmd != MSG_PUSH_CMD {
         return false;
     }
@@ -106,6 +93,14 @@ pub fn should_ignore(frame: &Frame) -> bool {
         Some(sender) => sender as u64 == uin,
         None => false,
     }
+}
+
+/// Whether the bridge's own `#pfx` reply should stay silent for this packet.
+///
+/// The reply answers once per account, not once per downstream, so it follows
+/// the default instance's policy rather than any single subscriber's.
+pub fn should_ignore(frame: &Frame) -> bool {
+    crate::config::default_ignore_self() && is_self_sent(frame)
 }
 
 /// Inspect one incoming OlPush packet and answer `#pfx` when it shows up.
