@@ -58,7 +58,10 @@ fn read_frame(stream: &mut TcpStream, first: u8) -> io::Result<(u8, Vec<u8>)> {
         len = u64::from_be_bytes(v);
     }
     if len > 1_048_576 {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "ws frame too large"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "ws frame too large",
+        ));
     }
     let mut mask = [0u8; 4];
     if masked {

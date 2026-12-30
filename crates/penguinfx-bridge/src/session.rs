@@ -242,27 +242,25 @@ fn spawn_login_reconcile(pid: u32) {
 }
 
 fn spawn_recv(pid: u32) {
-    thread::spawn(move || {
-        loop {
-            match Mojo::connect(pid, "recv") {
-                Ok(mut m) => {
-                    eprintln!("[bridge] recv pipe connected pid={pid}");
-                    loop {
-                        match m.read_frame() {
-                            Ok(frame) => dispatch(frame),
-                            Err(e) => {
-                                eprintln!("[bridge] recv pipe closed pid={pid}: {e}");
-                                break;
-                            }
+    thread::spawn(move || loop {
+        match Mojo::connect(pid, "recv") {
+            Ok(mut m) => {
+                eprintln!("[bridge] recv pipe connected pid={pid}");
+                loop {
+                    match m.read_frame() {
+                        Ok(frame) => dispatch(frame),
+                        Err(e) => {
+                            eprintln!("[bridge] recv pipe closed pid={pid}: {e}");
+                            break;
                         }
                     }
                 }
-                Err(e) => {
-                    eprintln!("[bridge] recv pipe unavailable pid={pid}: {e}");
-                }
             }
-            thread::sleep(Duration::from_secs(2));
+            Err(e) => {
+                eprintln!("[bridge] recv pipe unavailable pid={pid}: {e}");
+            }
         }
+        thread::sleep(Duration::from_secs(2));
     });
 }
 

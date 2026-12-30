@@ -187,11 +187,21 @@ impl Injector {
         let v = self.call("list", json!({}))?;
         Ok(v.get("pids")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(|x| x.as_u64()).map(|x| x as u32).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|x| x.as_u64())
+                    .map(|x| x as u32)
+                    .collect()
+            })
             .unwrap_or_default())
     }
 
-    pub fn inject(&mut self, pid: u32, addon: &PathBuf, payload: &PathBuf) -> std::io::Result<Handle> {
+    pub fn inject(
+        &mut self,
+        pid: u32,
+        addon: &PathBuf,
+        payload: &PathBuf,
+    ) -> std::io::Result<Handle> {
         let v = self.call(
             "inject",
             json!({

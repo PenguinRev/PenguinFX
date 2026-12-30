@@ -352,7 +352,13 @@ pub(crate) fn init() {
             );
             continue;
         }
-        spawn_hook(idx, &instance.id, &instance.webhook_url, &instance.webhook_token, cap);
+        spawn_hook(
+            idx,
+            &instance.id,
+            &instance.webhook_url,
+            &instance.webhook_token,
+            cap,
+        );
     }
 
     let summary: Vec<String> = rt
@@ -374,11 +380,7 @@ fn spawn_hook(inst: usize, id: &str, url: &str, token: &str, cap: usize) {
     let (tx, rx) = mpsc::sync_channel::<Arc<str>>(cap);
     let dropped = Arc::new(AtomicU64::new(0));
     if let Ok(mut hooks) = HOOKS.lock() {
-        hooks.push(Hook {
-            inst,
-            tx,
-            dropped,
-        });
+        hooks.push(Hook { inst, tx, dropped });
     }
 
     let url = url.to_string();

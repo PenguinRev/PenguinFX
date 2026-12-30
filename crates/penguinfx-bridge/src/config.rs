@@ -145,7 +145,10 @@ pub(crate) fn dispatch() -> Dispatch {
 }
 
 pub(crate) fn event_queue() -> usize {
-    RUNTIME.get().map(|rt| rt.event_queue).unwrap_or(DEFAULT_QUEUE)
+    RUNTIME
+        .get()
+        .map(|rt| rt.event_queue)
+        .unwrap_or(DEFAULT_QUEUE)
 }
 
 pub(crate) fn pins_file() -> String {
@@ -177,7 +180,10 @@ fn config_path() -> Result<Option<PathBuf>, String> {
         if !p.trim().is_empty() {
             let path = PathBuf::from(p);
             if !path.exists() {
-                return Err(format!("PFX_CONFIG points at missing file {}", path.display()));
+                return Err(format!(
+                    "PFX_CONFIG points at missing file {}",
+                    path.display()
+                ));
             }
             return Ok(Some(path));
         }
@@ -202,8 +208,8 @@ pub(crate) fn load() -> Result<Runtime, String> {
         Some(path) => {
             let text = std::fs::read_to_string(&path)
                 .map_err(|e| format!("read {}: {e}", path.display()))?;
-            let parsed: FileCfg = toml::from_str(&text)
-                .map_err(|e| format!("parse {}: {e}", path.display()))?;
+            let parsed: FileCfg =
+                toml::from_str(&text).map_err(|e| format!("parse {}: {e}", path.display()))?;
             (parsed, path.display().to_string())
         }
         None => (FileCfg::default(), "<built-in defaults>".to_string()),
@@ -331,7 +337,9 @@ fn resolve(
             }
             let weight = match (cfg.weight, cfg.rps) {
                 (Some(_), Some(_)) => {
-                    problems.push(format!("instance `{id}` sets both weight and rps; keep one"));
+                    problems.push(format!(
+                        "instance `{id}` sets both weight and rps; keep one"
+                    ));
                     1.0
                 }
                 (None, Some(rps)) => rps,
@@ -346,7 +354,10 @@ fn resolve(
                     .as_ref()
                     .map(|v| normalize_list(v))
                     .unwrap_or_else(|| transports.clone()),
-                webhook_url: cfg.webhook_url.clone().unwrap_or_else(|| webhook_url.clone()),
+                webhook_url: cfg
+                    .webhook_url
+                    .clone()
+                    .unwrap_or_else(|| webhook_url.clone()),
                 webhook_token: cfg
                     .webhook_token
                     .clone()
@@ -423,7 +434,9 @@ fn resolve(
     if dispatch == Dispatch::Balance {
         let total: f64 = instances.iter().map(|i| i.weight).sum();
         if !total.is_finite() || total <= 0.0 {
-            problems.push("balance mode needs at least one instance with a positive weight".to_string());
+            problems.push(
+                "balance mode needs at least one instance with a positive weight".to_string(),
+            );
         }
     }
 
@@ -455,12 +468,7 @@ mod tests {
             .iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect();
-        move |key: &str| {
-            owned
-                .iter()
-                .find(|(k, _)| k == key)
-                .map(|(_, v)| v.clone())
-        }
+        move |key: &str| owned.iter().find(|(k, _)| k == key).map(|(_, v)| v.clone())
     }
 
     #[test]

@@ -113,13 +113,19 @@ fn read_all(c: &mut Conn, n: usize) -> io::Result<Vec<u8>> {
 fn read_frame(c: &mut Conn) -> io::Result<Frame> {
     let h = read_all(c, HEADER)?;
     if rd_u32(&h, 0) != MAGIC || rd_u16(&h, 4) != VERSION {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "bad frame header"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "bad frame header",
+        ));
     }
     let cmd_len = rd_u32(&h, 20) as usize;
     let msg_len = rd_u32(&h, 24) as usize;
     let body_len = rd_u32(&h, 28) as usize;
     if cmd_len > MAX_FIELD || msg_len > MAX_FIELD || body_len > MAX_FIELD {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "frame field too large"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "frame field too large",
+        ));
     }
     let payload = read_all(c, cmd_len + msg_len + body_len)?;
     Ok(Frame {
@@ -246,7 +252,11 @@ fn connect_conn(pid: u32, kind: &str) -> io::Result<Conn> {
     let path = format!(r"\\.\pipe\mojo.{pid}.{kind}");
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        match std::fs::OpenOptions::new().read(true).write(true).open(&path) {
+        match std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(&path)
+        {
             Ok(f) => return Ok(Conn::Pipe(f)),
             Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY) && Instant::now() < deadline => {
                 std::thread::sleep(Duration::from_millis(50));
@@ -318,7 +328,15 @@ impl Mojo {
             self.next_rid = 1;
         }
 
-        write_frame_v0(&mut self.conn, OP_LOGIN_IDENTITY_HINT, rid, 0, uin, b"", b"")?;
+        write_frame_v0(
+            &mut self.conn,
+            OP_LOGIN_IDENTITY_HINT,
+            rid,
+            0,
+            uin,
+            b"",
+            b"",
+        )?;
 
         let mut seen = None;
         loop {
@@ -340,7 +358,11 @@ impl Mojo {
                 OP_ERROR => {
                     return Err(io::Error::new(
                         io::ErrorKind::Other,
-                        if f.msg.is_empty() { "login hint rejected".to_string() } else { f.msg },
+                        if f.msg.is_empty() {
+                            "login hint rejected".to_string()
+                        } else {
+                            f.msg
+                        },
                     ))
                 }
                 _ => continue,
@@ -356,7 +378,14 @@ impl Mojo {
             self.next_rid = 1;
         }
 
-        write_frame(&mut self.conn, OP_SEND_REQUEST, rid, FLAG_WANT_REPLY, cmd.as_bytes(), body)?;
+        write_frame(
+            &mut self.conn,
+            OP_SEND_REQUEST,
+            rid,
+            FLAG_WANT_REPLY,
+            cmd.as_bytes(),
+            body,
+        )?;
 
         loop {
             let f = self.read_frame()?;
