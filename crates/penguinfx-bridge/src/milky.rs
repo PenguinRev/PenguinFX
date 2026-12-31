@@ -11,6 +11,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde_json::{json, Value};
 
+use crate::util::{fill_temp_urls_vec, qq_pid};
+
 use crate::mojo::Frame;
 use penguinfx_proto as proto;
 
@@ -269,7 +271,18 @@ fn message_receive(push: &proto::PushEvent, self_uin: u64, ts: u64, seq: u64) ->
     if !group && push.msg_id > 0 && seq > 0 {
         crate::state::remember_msg_seq(peer_id as u32, push.msg_id, seq as u32);
     }
-    let segments = segments_of(&proto::segments_json(&push.rich));
+    let mut segments = segments_of(&proto::segments_json(&push.rich));
+    if let Ok(pid) = qq_pid().parse::<u32>() {
+        if pid > 0 {
+            let group_uin = if group { Some(push.group_id) } else { None };
+            let peer_uid = if group {
+                String::new()
+            } else {
+                push.from_uid.clone()
+            };
+            fill_temp_urls_vec(&mut segments, pid, group_uin, &peer_uid);
+        }
+    }
     Some(json!({
         "event_type": "message_receive",
         "time": ts,

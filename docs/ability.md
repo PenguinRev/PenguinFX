@@ -175,6 +175,14 @@
 - Cookies、CSRF token。
 - peer pin 本地标记。
 
+## 消息段
+
+接收段共 13 类，其中 12 类已用真实消息验证：text、mention、mention_all、face（含超级表情）、reply、image、record、video、file、forward、market_face、light_app。
+
+xml 为有限支持：serviceId 非 35 且带 m_resid 的按合并转发处理，其余按 {service_id, xml_payload} 原样透传，不做二次解析。缺真实样本回归——QQ NT 现在多把卡片放在 light_app（com.tencent.structmsg）里，richMsg XML 在常规聊天中已很少出现；自造 richMsg 发送会被服务端拒收（result 46）。
+
+出站段只支持 text、face、mention、mention_all、reply；image、record、video、forward、light_app、market_face、xml 一律返回 1501。
+
 ## 已知边界
 
 - 群公告只支持正文，暂不支持图片。

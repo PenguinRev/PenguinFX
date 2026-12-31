@@ -16,3 +16,4 @@ path = "src/bin/hexbody.rs"
 
 [dependencies]
 serde_json = "1"
+flate2 = { version = "1.1", default-features = false, features = ["rust_backend"] }

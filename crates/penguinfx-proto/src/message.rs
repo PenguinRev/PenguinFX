@@ -286,6 +286,43 @@ pub fn elem_text(s: &str) -> Vec<u8> {
     e
 }
 
+pub fn elem_text_reserved(s: &str, reserve: Option<&[u8]>) -> Vec<u8> {
+    let mut text = Vec::new();
+    string(1, s, &mut text);
+    if let Some(r) = reserve {
+        bytes(12, r, &mut text);
+    }
+    let mut elem = Vec::new();
+    bytes(1, &text, &mut elem);
+    elem
+}
+
+/// Mention ("at") rides on a text element whose pbReserve(12) carries
+/// MentionExtraSend {3: type, 4: uin, 5: 0, 9: uid}.
+pub fn elem_mention(s: &str, uin: u32, uid: &str, all: bool) -> Vec<u8> {
+    let mut extra = Vec::new();
+    uint32(3, if all { 1 } else { 2 }, &mut extra);
+    uint32(4, if all { 0 } else { uin }, &mut extra);
+    uint32(5, 0, &mut extra);
+    string(9, if all { "all" } else { uid }, &mut extra);
+    elem_text_reserved(s, Some(&extra))
+}
+
+/// Quote/reply element: Elem.srcMsg(45) { 1: origSeqs, 2: senderUin, 3: time }.
+pub fn elem_reply(seq: u32, sender_uin: u64, time: u32) -> Vec<u8> {
+    let mut src = Vec::new();
+    uint32(1, seq, &mut src);
+    if sender_uin > 0 {
+        uint64(2, sender_uin, &mut src);
+    }
+    if time > 0 {
+        uint32(3, time, &mut src);
+    }
+    let mut elem = Vec::new();
+    bytes(45, &src, &mut elem);
+    elem
+}
+
 pub fn elem_face(face_id: i32, sf: Option<&SuperFace>) -> Vec<u8> {
     if let Some(f) = sf {
         let mut e = Vec::new();
@@ -318,4 +355,123 @@ pub fn encode_elems_message(p: &SendParams, group: bool, elems: &[Vec<u8>]) -> V
     bytes(12, &ctrl(p.msg_flag), &mut out);
     uint32(14, 0, &mut out);
     out
+}
+
+fn pb_bytes(b: &[u8], field: u32) -> Option<Vec<u8>> {
+    fields(b)
+        .into_iter()
+        .find(|(f, w, _, _)| *f == field && *w == 2)
+        .map(|(_, _, _, d)| d)
+}
+
+fn pb_str(b: &[u8], field: u32) -> Option<String> {
+    pb_bytes(b, field).map(|d| String::from_utf8_lossy(&d).to_string())
+}
+
+/// Split a decoded resource id into the FileId fields that decide which rich
+/// media download service QQ expects: store(3), app(4), ttl(10).
+pub fn decode_file_id(b: &[u8]) -> (u32, u32, u32) {
+    let mut store = 0;
+    let mut app = 0;
+    let mut ttl = 0;
+    for (f, w, v, _d) in fields(b) {
+        if w != 0 {
+            continue;
+        }
+        match f {
+            3 => store = v as u32,
+            4 => app = v as u32,
+            10 => ttl = v as u32,
+            _ => {}
+        }
+    }
+    (store, app, ttl)
+}
+
+/// NTV2 rich media download request: the OIDB command, request/business type
+/// and scene all follow from the resource's app id.
+pub fn encode_rich_media_download(
+    app_id: u32,
+    store_id: u32,
+    ttl: u32,
+    resource: &str,
+    group_uin: Option<u32>,
+    target_uid: &str,
+) -> Option<(String, Vec<u8>)> {
+    let (cmd, req_type, biz_type, scene_type) = match app_id {
+        1402 => (0x126d, 1, 3, 1),
+        1403 => (0x126e, 1, 3, 2),
+        1406 => (0x11c5, 2, 1, 1),
+        1407 => (0x11c4, 2, 1, 2),
+        1413 | 1414 => (0x11e9, 2, 2, 1),
+        1415 | 1416 => (0x11ea, 2, 2, 2),
+        _ => return None,
+    };
+    let sub_type = if app_id == 1414 || app_id == 1416 {
+        100
+    } else {
+        0
+    };
+
+    let mut node = Vec::new();
+    string(2, resource, &mut node);
+    uint32(3, store_id, &mut node);
+    uint32(5, ttl, &mut node);
+    if sub_type != 0 {
+        uint32(6, sub_type, &mut node);
+    }
+    let mut download = Vec::new();
+    bytes(1, &node, &mut download);
+
+    let mut common = Vec::new();
+    uint32(1, 1, &mut common);
+    uint32(2, 200, &mut common);
+
+    let mut scene = Vec::new();
+    uint32(101, req_type, &mut scene);
+    uint32(102, biz_type, &mut scene);
+    uint32(200, scene_type, &mut scene);
+    if scene_type == 2 {
+        let gid = group_uin?;
+        let mut group = Vec::new();
+        uint32(1, gid, &mut group);
+        bytes(202, &group, &mut scene);
+    } else if !target_uid.is_empty() {
+        let mut c2c = Vec::new();
+        uint32(1, 2, &mut c2c);
+        string(2, target_uid, &mut c2c);
+        bytes(201, &c2c, &mut scene);
+    }
+
+    let mut client = Vec::new();
+    uint32(1, 2, &mut client);
+
+    let mut head = Vec::new();
+    bytes(1, &common, &mut head);
+    bytes(2, &scene, &mut head);
+    bytes(3, &client, &mut head);
+
+    let mut body = Vec::new();
+    bytes(1, &head, &mut body);
+    bytes(3, &download, &mut body);
+
+    let mut env = Vec::new();
+    uint32(1, cmd, &mut env);
+    uint32(2, 200, &mut env);
+    bytes(4, &body, &mut env);
+    uint32(12, 0, &mut env);
+    Some((format!("OidbSvcTrpcTcp.0x{:x}_200", cmd), env))
+}
+
+/// NTV2 rich media download response -> `https://domain + urlPath + rKeyParam`.
+pub fn decode_rich_media_download(b: &[u8]) -> Option<String> {
+    let download = pb_bytes(b, 3)?;
+    let rkey = pb_str(&download, 1).unwrap_or_default();
+    let info = pb_bytes(&download, 3)?;
+    let domain = pb_str(&info, 1).unwrap_or_default();
+    let path = pb_str(&info, 2).unwrap_or_default();
+    if domain.is_empty() || path.is_empty() {
+        return None;
+    }
+    Some(format!("https://{}{}{}", domain, path, rkey))
 }

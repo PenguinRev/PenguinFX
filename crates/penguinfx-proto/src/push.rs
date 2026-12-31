@@ -133,23 +133,811 @@ pub fn decode_push_event(b: &[u8]) -> Option<PushEvent> {
     Some(out)
 }
 
-/// Segment array of a live message push, as the JSON text QQ carries.
+/// Segment array of a live message push, as Milky IncomingSegment JSON.
 pub fn segments_json(rich: &[u8]) -> String {
-    let mut text = String::new();
-    for_each_field(rich, |f, w, _v, d| {
-        if f == 2 && w == 2 {
-            for_each_field(d, |f2, w2, _v2, d2| {
-                if f2 == 1 && w2 == 2 {
-                    for_each_field(d2, |f3, w3, _v3, d3| {
-                        if f3 == 1 && w3 == 2 {
-                            text.push_str(&String::from_utf8_lossy(d3));
-                        }
-                    });
+    let elems: Vec<Vec<u8>> = fields(rich)
+        .into_iter()
+        .filter(|(f, w, _, _)| *f == 2 && *w == 2)
+        .map(|(_, _, _, d)| d)
+        .collect();
+    // A bot markdown message carries its readable copy as a sibling text; the
+    // markdown element wins, mirroring the reference implementation.
+    let has_markdown = elems.iter().any(|e| is_markdown_elem(e));
+    let mut out: Vec<serde_json::Value> = Vec::new();
+    let mut i = 0;
+    while i < elems.len() {
+        let elem = &elems[i];
+        // Reply first: the wire pads it with non-content metadata, an
+        // auto-mention of the quoted sender and a separator space.
+        if let Some(src) = elem_bytes(elem, 45) {
+            decode_elem(elem, &mut out);
+            let sender = f_u64(&src, 2).unwrap_or(0);
+            let sender_uid = f_bytes(&src, 6)
+                .and_then(|r| f_str(&r, 3))
+                .unwrap_or_default();
+            i += 1;
+            while i < elems.len() && is_non_content_elem(&elems[i]) {
+                i += 1;
+            }
+            if i < elems.len() && is_companion_mention(&elems[i], sender, &sender_uid) {
+                i += 1;
+                if i < elems.len() && is_separator_space(&elems[i]) {
+                    i += 1;
                 }
-            });
+            }
+            continue;
         }
-    });
-    text
+        let is_text = elem_bytes(elem, 1).is_some();
+        if is_text && has_markdown {
+            i += 1;
+            continue;
+        }
+        let before = out.len();
+        decode_elem(elem, &mut out);
+        if out.len() > before {
+            let seg = &out[before];
+            match seg.get("type").and_then(|t| t.as_str()) {
+                Some("market_face") => {
+                    let summary = seg
+                        .pointer("/data/summary")
+                        .and_then(|v| v.as_str())
+                        .unwrap_or("")
+                        .to_string();
+                    if i + 1 < elems.len()
+                        && elem_bytes(&elems[i + 1], 1).is_some()
+                        && text_of(&elems[i + 1]) == summary
+                    {
+                        i += 1;
+                    }
+                }
+                Some("light_app") | Some("forward") | Some("xml") => {
+                    if i + 1 < elems.len() && elem_bytes(&elems[i + 1], 1).is_some() {
+                        i += 1;
+                    }
+                }
+                Some("face") => {
+                    let large = seg
+                        .pointer("/data/is_large")
+                        .and_then(|v| v.as_bool())
+                        .unwrap_or(false);
+                    if large && i + 1 < elems.len() && elem_bytes(&elems[i + 1], 1).is_some() {
+                        i += 1;
+                    }
+                }
+                _ => {}
+            }
+        }
+        i += 1;
+    }
+    serde_json::to_string(&out).unwrap_or_else(|_| "[]".to_string())
+}
+
+fn elem_bytes(elem: &[u8], field: u32) -> Option<Vec<u8>> {
+    fields(elem)
+        .into_iter()
+        .find(|(f, w, _, _)| *f == field && *w == 2)
+        .map(|(_, _, _, d)| d)
+}
+
+fn text_of(elem: &[u8]) -> String {
+    elem_bytes(elem, 1)
+        .and_then(|t| f_str(&t, 1))
+        .unwrap_or_default()
+}
+
+fn attr6_uin(text: &[u8]) -> Option<u64> {
+    let buf = f_bytes(text, 3).unwrap_or_default();
+    if buf.len() < 11 || buf[6] != 0 {
+        return None;
+    }
+    Some(
+        ((buf[7] as u64) << 24)
+            | ((buf[8] as u64) << 16)
+            | ((buf[9] as u64) << 8)
+            | (buf[10] as u64),
+    )
+}
+
+fn is_markdown_elem(elem: &[u8]) -> bool {
+    match elem_bytes(elem, 53) {
+        Some(ce) => f_u64(&ce, 1).unwrap_or(0) == 45 && f_u64(&ce, 3).unwrap_or(0) == 1,
+        None => false,
+    }
+}
+
+fn is_non_content_elem(elem: &[u8]) -> bool {
+    !fields(elem).iter().any(|(f, w, _, _)| {
+        *w == 2 && matches!(*f, 1 | 2 | 3 | 4 | 5 | 6 | 8 | 12 | 13 | 19 | 45 | 51 | 53)
+    })
+}
+
+fn is_companion_mention(elem: &[u8], sender: u64, sender_uid: &str) -> bool {
+    let text = match elem_bytes(elem, 1) {
+        Some(t) => t,
+        None => return false,
+    };
+    let reserve = f_bytes(&text, 12).unwrap_or_default();
+    if !reserve.is_empty() {
+        if f_u64(&reserve, 3).unwrap_or(0) != 2 {
+            return false;
+        }
+        let uin = f_u64(&reserve, 4).unwrap_or(0);
+        let uid = f_str(&reserve, 9).unwrap_or_default();
+        if sender != 0 && uin == sender {
+            return true;
+        }
+        if !sender_uid.is_empty() && uid == sender_uid {
+            return true;
+        }
+        if uin == 0 && uid.is_empty() && sender != 0 {
+            return attr6_uin(&text) == Some(sender);
+        }
+        return false;
+    }
+    sender != 0 && attr6_uin(&text) == Some(sender)
+}
+
+fn is_separator_space(elem: &[u8]) -> bool {
+    let text = match elem_bytes(elem, 1) {
+        Some(t) => t,
+        None => return false,
+    };
+    f_bytes(&text, 12).map(|b| b.is_empty()).unwrap_or(true)
+        && f_bytes(&text, 3).map(|b| b.is_empty()).unwrap_or(true)
+        && f_str(&text, 1).unwrap_or_default() == " "
+}
+
+fn xml_unescape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut rest = s;
+    while let Some(i) = rest.find('&') {
+        out.push_str(&rest[..i]);
+        let tail = &rest[i..];
+        let semi = match tail.find(';') {
+            Some(e) => e,
+            None => {
+                out.push_str(tail);
+                return out;
+            }
+        };
+        let entity = &tail[1..semi];
+        let decoded = match entity {
+            "amp" => Some('&'),
+            "lt" => Some('<'),
+            "gt" => Some('>'),
+            "quot" => Some('"'),
+            "apos" => Some('\''),
+            "nbsp" => Some(' '),
+            _ if entity.starts_with("#x") || entity.starts_with("#X") => {
+                u32::from_str_radix(&entity[2..], 16)
+                    .ok()
+                    .and_then(char::from_u32)
+            }
+            _ if entity.starts_with('#') => {
+                entity[1..].parse::<u32>().ok().and_then(char::from_u32)
+            }
+            _ => None,
+        };
+        match decoded {
+            Some(c) => out.push(c),
+            None => out.push_str(&tail[..=semi]),
+        }
+        rest = &tail[semi + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+fn collect_tag(block: &str, tag: &str, out: &mut Vec<String>) {
+    let open = format!("<{}", tag);
+    let close = format!("</{}>", tag);
+    let mut rest = block;
+    while let Some(i) = rest.find(&open) {
+        let after = &rest[i..];
+        let gt = match after.find('>') {
+            Some(g) => g,
+            None => break,
+        };
+        let content = &after[gt + 1..];
+        let end = match content.find(&close) {
+            Some(e) => e,
+            None => break,
+        };
+        let mut v = content[..end].trim().to_string();
+        if v.starts_with("<![CDATA[") && v.ends_with("]]>") {
+            v = v[9..v.len() - 3].to_string();
+        }
+        let v = xml_unescape(&v);
+        if !v.is_empty() {
+            out.push(v);
+        }
+        rest = &content[end + close.len()..];
+    }
+}
+
+fn xml_items(xml: &str) -> (Vec<String>, Vec<String>) {
+    let mut titles = Vec::new();
+    let mut summaries = Vec::new();
+    let mut rest = xml;
+    while let Some(i) = rest.find("<item") {
+        let after = &rest[i..];
+        let gt = match after.find('>') {
+            Some(g) => g,
+            None => break,
+        };
+        let body = &after[gt + 1..];
+        let end = body.find("</item>").unwrap_or(body.len());
+        let block = &body[..end];
+        collect_tag(block, "title", &mut titles);
+        collect_tag(block, "summary", &mut summaries);
+        if end >= body.len() {
+            break;
+        }
+        rest = &body[end..];
+    }
+    (titles, summaries)
+}
+
+fn f_str(b: &[u8], field: u32) -> Option<String> {
+    fields(b)
+        .into_iter()
+        .find(|(f, w, _, _)| *f == field && *w == 2)
+        .map(|(_, _, _, d)| String::from_utf8_lossy(&d).to_string())
+}
+
+fn f_u64(b: &[u8], field: u32) -> Option<u64> {
+    fields(b)
+        .into_iter()
+        .find(|(f, w, _, _)| *f == field && *w == 0)
+        .map(|(_, _, v, _)| v)
+}
+
+fn f_bytes(b: &[u8], field: u32) -> Option<Vec<u8>> {
+    fields(b)
+        .into_iter()
+        .find(|(f, w, _, _)| *f == field && *w == 2)
+        .map(|(_, _, _, d)| d)
+}
+
+fn hex_lower(b: &[u8]) -> String {
+    let mut s = String::with_capacity(b.len() * 2);
+    for x in b {
+        s.push_str(&format!("{:02x}", x));
+    }
+    s
+}
+
+fn decode_elem(elem: &[u8], out: &mut Vec<serde_json::Value>) {
+    for (f, w, _v, d) in fields(elem) {
+        if w != 2 {
+            continue;
+        }
+        match f {
+            1 => decode_text(&d, out),
+            2 => {
+                if let Some(idx) = f_u64(&d, 1) {
+                    out.push(serde_json::json!({
+                        "type": "face",
+                        "data": { "face_id": idx.to_string(), "is_large": false }
+                    }));
+                }
+            }
+            3 => {
+                let guid = f_bytes(&d, 1).unwrap_or_default();
+                out.push(serde_json::json!({
+                    "type": "image",
+                    "data": {
+                        "resource_id": hex_lower(&guid),
+                        "temp_url": "", "width": 0, "height": 0,
+                        "summary": "", "sub_type": "normal"
+                    }
+                }));
+            }
+            4 => decode_not_online_image(&d, out),
+            5 => decode_trans_elem(&d, out),
+            6 => decode_market_face(&d, out),
+            8 => decode_custom_face(&d, out),
+            12 => decode_rich_msg(&d, out),
+            13 => decode_group_file(&d, out),
+            19 => decode_video_file(&d, out),
+            45 => decode_src_msg(&d, out),
+            51 => decode_light_app(&d, out),
+            53 => decode_common(&d, out),
+            _ => {}
+        }
+    }
+}
+
+fn decode_text(t: &[u8], out: &mut Vec<serde_json::Value>) {
+    let s = f_str(t, 1).unwrap_or_default();
+    let attr6 = f_bytes(t, 3).unwrap_or_default();
+    let reserve = f_bytes(t, 12).unwrap_or_default();
+    let mut target_uin: u64 = 0;
+    if attr6.len() > 10 {
+        target_uin = ((attr6[7] as u64) << 24)
+            | ((attr6[8] as u64) << 16)
+            | ((attr6[9] as u64) << 8)
+            | (attr6[10] as u64);
+    }
+    let mut mtype = 0u64;
+    let mut muin = 0u64;
+    let mut muid = String::new();
+    if !reserve.is_empty() {
+        mtype = f_u64(&reserve, 3).unwrap_or(0);
+        muin = f_u64(&reserve, 4).unwrap_or(0);
+        muid = f_str(&reserve, 9).unwrap_or_default();
+    }
+    let has_mention = mtype == 1 || mtype == 2;
+    if has_mention || attr6.len() > 10 {
+        if target_uin == 0 {
+            target_uin = muin;
+        }
+        if mtype == 1 || muid == "all" || target_uin == 0 {
+            out.push(serde_json::json!({ "type": "mention_all", "data": {} }));
+        } else {
+            let name = s.trim().trim_start_matches('@').trim().to_string();
+            out.push(serde_json::json!({
+                "type": "mention",
+                "data": { "user_id": target_uin as i64, "name": name }
+            }));
+        }
+        return;
+    }
+    if !s.is_empty() {
+        out.push(serde_json::json!({ "type": "text", "data": { "text": s } }));
+    }
+}
+
+fn decode_not_online_image(img: &[u8], out: &mut Vec<serde_json::Value>) {
+    let md5 = f_bytes(img, 7).unwrap_or_default();
+    let md5_hex = if md5.len() == 16 {
+        hex_lower(&md5)
+    } else {
+        String::new()
+    };
+    let file_path = f_str(img, 1).unwrap_or_default();
+    let res_id = f_str(img, 10).unwrap_or_default();
+    let resource_id = if !res_id.is_empty() {
+        res_id
+    } else if !file_path.is_empty() {
+        file_path.clone()
+    } else {
+        md5_hex.clone()
+    };
+    let width = f_u64(img, 9).unwrap_or(0);
+    let height = f_u64(img, 8).unwrap_or(0);
+    let sub = f_bytes(img, 29)
+        .map(|r| f_u64(&r, 1).unwrap_or(0))
+        .unwrap_or(0);
+    let summary = f_bytes(img, 29)
+        .and_then(|r| f_str(&r, 8))
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| {
+            if sub == 1 {
+                "[动画表情]".to_string()
+            } else {
+                "[图片]".to_string()
+            }
+        });
+    let sub_type = if sub == 1 { "sticker" } else { "normal" };
+    out.push(serde_json::json!({
+        "type": "image",
+        "data": {
+            "resource_id": resource_id, "temp_url": "",
+            "width": width, "height": height,
+            "summary": summary, "sub_type": sub_type
+        }
+    }));
+}
+
+fn decode_custom_face(img: &[u8], out: &mut Vec<serde_json::Value>) {
+    let md5 = f_bytes(img, 13).unwrap_or_default();
+    let md5_hex = if md5.len() == 16 {
+        hex_lower(&md5)
+    } else {
+        String::new()
+    };
+    let file_path = f_str(img, 2).unwrap_or_default();
+    let resource_id = if file_path.is_empty() {
+        md5_hex
+    } else {
+        file_path
+    };
+    let width = f_u64(img, 22).unwrap_or(0);
+    let height = f_u64(img, 23).unwrap_or(0);
+    let sub = f_bytes(img, 34)
+        .map(|r| f_u64(&r, 1).unwrap_or(0))
+        .unwrap_or(0);
+    let summary = f_bytes(img, 34)
+        .and_then(|r| f_str(&r, 9))
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| {
+            if sub == 1 {
+                "[动画表情]".to_string()
+            } else {
+                "[图片]".to_string()
+            }
+        });
+    let sub_type = if sub == 1 { "sticker" } else { "normal" };
+    out.push(serde_json::json!({
+        "type": "image",
+        "data": {
+            "resource_id": resource_id, "temp_url": "",
+            "width": width, "height": height,
+            "summary": summary, "sub_type": sub_type
+        }
+    }));
+}
+
+fn decode_market_face(mf: &[u8], out: &mut Vec<serde_json::Value>) {
+    let face_id = f_bytes(mf, 4).unwrap_or_default();
+    if face_id.len() != 16 {
+        return;
+    }
+    let summary = f_str(mf, 1).unwrap_or_default();
+    let key = f_str(mf, 7).unwrap_or_default();
+    let package = f_u64(mf, 5).unwrap_or(0);
+    let emoji_id = hex_lower(&face_id);
+    let url = format!(
+        "https://gxh.vip.qq.com/club/item/parcel/item/{}/{}/raw300.gif",
+        &emoji_id[..2],
+        emoji_id
+    );
+    out.push(serde_json::json!({
+        "type": "market_face",
+        "data": {
+            "emoji_package_id": package, "emoji_id": emoji_id,
+            "key": key, "summary": summary, "url": url
+        }
+    }));
+}
+
+fn decompress_text(data: &[u8]) -> Option<String> {
+    use std::io::Read;
+    if data.is_empty() {
+        return None;
+    }
+    if data[0] == 0x01 && data.len() > 1 {
+        let mut out = Vec::new();
+        if flate2::read::DeflateDecoder::new(&data[1..])
+            .read_to_end(&mut out)
+            .is_ok()
+            && !out.is_empty()
+        {
+            if let Ok(s) = String::from_utf8(out) {
+                return Some(s);
+            }
+        }
+        let mut out2 = Vec::new();
+        if flate2::read::ZlibDecoder::new(&data[1..])
+            .read_to_end(&mut out2)
+            .is_ok()
+            && !out2.is_empty()
+        {
+            if let Ok(s) = String::from_utf8(out2) {
+                return Some(s);
+            }
+        }
+        return None;
+    }
+    String::from_utf8(data.to_vec()).ok()
+}
+
+fn xml_attr(s: &str, key: &str) -> Option<String> {
+    let pat = format!("{}=\"", key);
+    let i = s.find(&pat)? + pat.len();
+    let rest = &s[i..];
+    let j = rest.find('"')?;
+    Some(rest[..j].to_string())
+}
+
+fn decode_rich_msg(rm: &[u8], out: &mut Vec<serde_json::Value>) {
+    let raw = f_bytes(rm, 1).unwrap_or_default();
+    let svc = f_u64(rm, 2).unwrap_or(0);
+    let text = match decompress_text(&raw) {
+        Some(v) => v,
+        None => return,
+    };
+    let trimmed = text.trim().to_string();
+    if trimmed.is_empty() {
+        return;
+    }
+    if svc == 35 || svc == 0 {
+        if let Some(res) = xml_attr(&trimmed, "m_resid") {
+            let (titles, summaries) = xml_items(&trimmed);
+            let title = titles.first().cloned().unwrap_or_default();
+            let preview: Vec<String> = titles.iter().skip(1).cloned().collect();
+            let summary = summaries
+                .first()
+                .cloned()
+                .or_else(|| xml_attr(&trimmed, "tSum"))
+                .unwrap_or_default();
+            out.push(serde_json::json!({
+                "type": "forward",
+                "data": {
+                    "forward_id": res, "title": title,
+                    "preview": preview, "summary": summary
+                }
+            }));
+            return;
+        }
+    }
+    out.push(serde_json::json!({
+        "type": "xml",
+        "data": { "service_id": svc, "xml_payload": text }
+    }));
+}
+
+fn decode_trans_elem(trans: &[u8], out: &mut Vec<serde_json::Value>) {
+    let elem_type = f_u64(trans, 1).unwrap_or(0);
+    if elem_type != 24 {
+        return;
+    }
+    let val = match f_bytes(trans, 2) {
+        Some(v) => v,
+        None => return,
+    };
+    if val.len() < 4 {
+        return;
+    }
+    let len = ((val[1] as usize) << 8) | (val[2] as usize);
+    if val.len() < 3 + len {
+        return;
+    }
+    let payload = &val[3..3 + len];
+    let extra = payload;
+    let inner = f_bytes(extra, 7).unwrap_or_default();
+    let info = if inner.is_empty() {
+        Vec::new()
+    } else {
+        f_bytes(&inner, 2).unwrap_or_default()
+    };
+    if info.is_empty() {
+        return;
+    }
+    let mut file_name = String::new();
+    let mut file_size = 0u64;
+    let mut file_id = String::new();
+    for (f, w, v, d) in fields(&info) {
+        match (f, w) {
+            (2, 2) => file_id = String::from_utf8_lossy(&d).to_string(),
+            (3, 0) => file_size = v,
+            (4, 2) => file_name = String::from_utf8_lossy(&d).to_string(),
+            _ => {}
+        }
+    }
+    if file_name.is_empty() {
+        return;
+    }
+    out.push(serde_json::json!({
+        "type": "file",
+        "data": {
+            "file_id": file_id, "file_name": file_name,
+            "file_size": file_size, "file_hash": ""
+        }
+    }));
+}
+
+fn decode_group_file(gf: &[u8], out: &mut Vec<serde_json::Value>) {
+    let file_id = f_str(gf, 3).unwrap_or_default();
+    let file_name = f_str(gf, 1).unwrap_or_default();
+    let file_size = f_u64(gf, 2).unwrap_or(0);
+    out.push(serde_json::json!({
+        "type": "file",
+        "data": {
+            "file_id": file_id, "file_name": file_name,
+            "file_size": file_size, "file_hash": ""
+        }
+    }));
+}
+
+fn decode_video_file(v: &[u8], out: &mut Vec<serde_json::Value>) {
+    let resource_id = f_str(v, 1).unwrap_or_default();
+    let width = f_u64(v, 16).unwrap_or(0);
+    let height = f_u64(v, 17).unwrap_or(0);
+    let duration = f_u64(v, 5).unwrap_or(0);
+    out.push(serde_json::json!({
+        "type": "video",
+        "data": {
+            "resource_id": resource_id, "temp_url": "",
+            "width": width, "height": height, "duration": duration
+        }
+    }));
+}
+
+fn decode_src_msg(s: &[u8], out: &mut Vec<serde_json::Value>) {
+    let seq = f_u64(s, 1).unwrap_or(0);
+    let sender = f_u64(s, 2).unwrap_or(0);
+    let time = f_u64(s, 3).unwrap_or(0);
+    let mut segs: Vec<serde_json::Value> = Vec::new();
+    for (f, w, _v, d) in fields(s) {
+        if f == 5 && w == 2 {
+            decode_elem(&d, &mut segs);
+        }
+    }
+    // The quoted message's own routing head carries the display name QQ used
+    // (group card first, then the C2C remark/name).
+    let name = f_bytes(s, 9)
+        .and_then(|src| {
+            let head = f_bytes(&src, 1)?;
+            if let Some(group) = f_bytes(&head, 8) {
+                let card = f_str(&group, 4).unwrap_or_default();
+                if !card.is_empty() {
+                    return Some(card);
+                }
+            }
+            if let Some(c2c) = f_bytes(&head, 7) {
+                let n = f_str(&c2c, 6).unwrap_or_default();
+                if !n.is_empty() {
+                    return Some(n);
+                }
+            }
+            None
+        })
+        .unwrap_or_default();
+    out.push(serde_json::json!({
+        "type": "reply",
+        "data": {
+            "message_seq": seq, "sender_id": sender,
+            "sender_name": name, "time": time, "segments": segs
+        }
+    }));
+}
+
+fn decode_light_app(la: &[u8], out: &mut Vec<serde_json::Value>) {
+    let raw = f_bytes(la, 1).unwrap_or_default();
+    let text = match decompress_text(&raw) {
+        Some(v) => v,
+        None => return,
+    };
+    if let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) {
+        let app = v
+            .get("app")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
+        if app == "com.tencent.multimsg" {
+            let resid = v
+                .pointer("/meta/detail/resid")
+                .and_then(|x| x.as_str())
+                .unwrap_or("");
+            let source = v
+                .pointer("/meta/detail/source")
+                .and_then(|x| x.as_str())
+                .unwrap_or("");
+            let summary = v
+                .pointer("/meta/detail/summary")
+                .and_then(|x| x.as_str())
+                .unwrap_or("");
+            let preview: Vec<String> = v
+                .pointer("/meta/detail/news")
+                .and_then(|x| x.as_array())
+                .map(|a| {
+                    a.iter()
+                        .filter_map(|n| n.get("text").and_then(|t| t.as_str()))
+                        .map(|t| t.to_string())
+                        .collect()
+                })
+                .unwrap_or_default();
+            if !resid.is_empty() {
+                out.push(serde_json::json!({
+                    "type": "forward",
+                    "data": {
+                        "forward_id": resid, "title": source,
+                        "preview": preview, "summary": summary
+                    }
+                }));
+                return;
+            }
+        }
+        out.push(serde_json::json!({
+            "type": "light_app",
+            "data": { "app_name": app, "json_payload": text }
+        }));
+    } else {
+        out.push(serde_json::json!({
+            "type": "light_app",
+            "data": { "app_name": "", "json_payload": text }
+        }));
+    }
+}
+
+fn decode_common(ce: &[u8], out: &mut Vec<serde_json::Value>) {
+    let svc = f_u64(ce, 1).unwrap_or(0);
+    let biz = f_u64(ce, 3).unwrap_or(0);
+    let pb = f_bytes(ce, 2).unwrap_or_default();
+    match svc {
+        33 => {
+            if let Some(id) = f_u64(&pb, 1) {
+                out.push(serde_json::json!({
+                    "type": "face",
+                    "data": { "face_id": id.to_string(), "is_large": false }
+                }));
+            }
+        }
+        37 => {
+            let qsid = f_u64(&pb, 3).unwrap_or(0);
+            if qsid > 0 {
+                out.push(serde_json::json!({
+                    "type": "face",
+                    "data": { "face_id": qsid.to_string(), "is_large": true }
+                }));
+            }
+        }
+        45 if biz == 1 => {
+            let content = f_str(&pb, 1).unwrap_or_default();
+            if !content.is_empty() {
+                out.push(serde_json::json!({
+                    "type": "markdown",
+                    "data": { "content": content }
+                }));
+            }
+        }
+        _ => {
+            if matches!(biz, 10 | 20 | 11 | 21 | 12 | 22) {
+                decode_msg_info(&pb, biz, out);
+            }
+        }
+    }
+}
+
+fn decode_msg_info(pb: &[u8], biz: u64, out: &mut Vec<serde_json::Value>) {
+    let body = match f_bytes(pb, 1) {
+        Some(v) => v,
+        None => return,
+    };
+    let index = match f_bytes(&body, 1) {
+        Some(v) => v,
+        None => return,
+    };
+    let info = match f_bytes(&index, 1) {
+        Some(v) => v,
+        None => return,
+    };
+    let file_name = f_str(&info, 4).unwrap_or_default();
+    let width = f_u64(&info, 6).unwrap_or(0);
+    let height = f_u64(&info, 7).unwrap_or(0);
+    let duration = f_u64(&info, 8).unwrap_or(0);
+    let uuid = f_str(&index, 2).unwrap_or_default();
+    let resource_id = if uuid.is_empty() {
+        file_name.clone()
+    } else {
+        uuid
+    };
+    let ext = f_bytes(pb, 2).unwrap_or_default();
+    let pic = f_bytes(&ext, 1).unwrap_or_default();
+    let pic_biz = f_u64(&pic, 1).unwrap_or(0);
+    let pic_summary = f_str(&pic, 2).unwrap_or_default();
+    let sub_type = if pic_biz == 1 { "sticker" } else { "normal" };
+    let summary = if !pic_summary.is_empty() {
+        pic_summary
+    } else if pic_biz == 1 {
+        "[动画表情]".to_string()
+    } else {
+        "[图片]".to_string()
+    };
+    match biz {
+        10 | 20 => out.push(serde_json::json!({
+            "type": "image",
+            "data": {
+                "resource_id": resource_id, "temp_url": "",
+                "width": width, "height": height,
+                "summary": summary, "sub_type": sub_type
+            }
+        })),
+        12 | 22 => out.push(serde_json::json!({
+            "type": "record",
+            "data": { "resource_id": resource_id, "temp_url": "", "duration": duration }
+        })),
+        11 | 21 => out.push(serde_json::json!({
+            "type": "video",
+            "data": {
+                "resource_id": resource_id, "temp_url": "",
+                "width": width, "height": height, "duration": duration
+            }
+        })),
+        _ => {}
+    }
 }
 
 fn sub_body(content: &[u8]) -> &[u8] {

@@ -67,6 +67,14 @@ pub(crate) fn uint64(field: u32, v: u64, out: &mut Vec<u8>) {
     varint(v, out);
 }
 
+/// Materialised field list: (number, wire type, varint value, payload bytes).
+/// Decoding nested messages is far clearer over this than over the callback form.
+pub(crate) fn fields(b: &[u8]) -> Vec<(u32, u8, u64, Vec<u8>)> {
+    let mut out = Vec::new();
+    for_each_field(b, |f, w, v, d| out.push((f, w, v, d.to_vec())));
+    out
+}
+
 pub(crate) fn for_each_field<'a, F: FnMut(u32, u8, u64, &'a [u8])>(b: &'a [u8], mut f: F) {
     let mut i = 0usize;
     while i < b.len() {

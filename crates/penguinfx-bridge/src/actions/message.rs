@@ -106,6 +106,83 @@ pub(crate) fn send_mixed(peer: u32, text: &str, face_id: i32, group: bool) -> Op
 }
 
 pub(crate) fn send_text(peer: u32, text: &str, group: bool) -> Option<i64> {
+    send_elems(peer, vec![penguinfx_proto::elem_text(text)], group)
+}
+
+/// Milky segment array -> wire elements. Ok(None) means "not a segment array,
+/// fall back to plain text"; Err(kind) marks a segment type we cannot encode,
+/// so the caller fails loudly instead of shipping raw JSON.
+pub(crate) fn segments_elems(body: &str) -> Result<Option<Vec<Vec<u8>>>, String> {
+    let value: serde_json::Value = match serde_json::from_str(body) {
+        Ok(v) => v,
+        Err(_) => return Ok(None),
+    };
+    let items = match value.get("message").and_then(|m| m.as_array()) {
+        Some(v) => v,
+        None => return Ok(None),
+    };
+    let mut out: Vec<Vec<u8>> = Vec::new();
+    for item in items {
+        let kind = item.get("type").and_then(|v| v.as_str()).unwrap_or("");
+        let data = item.get("data");
+        match kind {
+            "text" => {
+                if let Some(t) = data.and_then(|d| d.get("text")).and_then(|v| v.as_str()) {
+                    if !t.is_empty() {
+                        out.push(penguinfx_proto::elem_text(t));
+                    }
+                }
+            }
+            "face" => {
+                let raw = data.and_then(|d| d.get("face_id"));
+                let fid = raw
+                    .and_then(|v| v.as_str())
+                    .and_then(|v| v.trim().parse::<i32>().ok())
+                    .or_else(|| raw.and_then(|v| v.as_i64()).map(|v| v as i32));
+                match fid {
+                    Some(f) => out.push(penguinfx_proto::elem_face(f, None)),
+                    None => return Err("face".to_string()),
+                }
+            }
+            "mention" => {
+                let uid = data
+                    .and_then(|d| d.get("user_id"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("");
+                let all = uid == "all" || uid.is_empty();
+                let uin = if all {
+                    0
+                } else {
+                    uid.parse::<u32>().unwrap_or(0)
+                };
+                let name = data.and_then(|d| d.get("name")).and_then(|v| v.as_str());
+                let disp = match name {
+                    Some(n) => format!("@{} ", n),
+                    None if all => "@全体成员 ".to_string(),
+                    None => format!("@{} ", uid),
+                };
+                out.push(penguinfx_proto::elem_mention(&disp, uin, uid, all));
+            }
+            "reply" => {
+                let seq = data
+                    .and_then(|d| d.get("message_seq"))
+                    .and_then(|v| v.as_i64())
+                    .unwrap_or(0);
+                if seq > 0 {
+                    out.push(penguinfx_proto::elem_reply(seq as u32, 0, 0));
+                }
+            }
+            other => return Err(other.to_string()),
+        }
+    }
+    if out.is_empty() {
+        Ok(None)
+    } else {
+        Ok(Some(out))
+    }
+}
+
+pub(crate) fn send_elems(peer: u32, elems: Vec<Vec<u8>>, group: bool) -> Option<i64> {
     let pid: u32 = qq_pid().parse().ok()?;
     let mut m = mojo::Mojo::connect(pid, "control").ok()?;
     let now = std::time::SystemTime::now()
@@ -115,16 +192,12 @@ pub(crate) fn send_text(peer: u32, text: &str, group: bool) -> Option<i64> {
     let random = (now ^ (peer.rotate_left(7))) & 0x7fffffff;
     let p = penguinfx_proto::SendParams {
         uin: peer,
-        text: text.to_string(),
+        text: String::new(),
         client_seq: now & 0x7fffffff,
         random,
         msg_flag: now as i32,
     };
-    let body = if group {
-        penguinfx_proto::encode_group_text(&p)
-    } else {
-        penguinfx_proto::encode_private_text(&p)
-    };
+    let body = penguinfx_proto::encode_elems_message(&p, group, &elems);
     let (st, _msg, resp) = m.send("MessageSvc.PbSendMsg", &body).ok()?;
     if st != 0 {
         return None;
@@ -193,8 +266,14 @@ pub(crate) fn act_send_private(body: &str) -> Option<Value> {
         let id = send_face(uin, fid, false)?;
         return Some(json!({ "message_id": id }));
     }
-    let text = msg_text(body)?;
-    let id = send_text(uin, &text, false)?;
+    let id = match segments_elems(body) {
+        Ok(Some(elems)) => send_elems(uin, elems, false)?,
+        Ok(None) => {
+            let text = msg_text(body)?;
+            send_text(uin, &text, false)?
+        }
+        Err(_) => return None,
+    };
     let pid: u32 = qq_pid().parse().ok()?;
     let actual = latest_c2c_history(pid, uin, 5)
         .into_iter()
@@ -229,8 +308,14 @@ pub(crate) fn act_send_group(body: &str) -> Option<Value> {
         let id = send_face(gid, fid, true)?;
         return Some(json!({ "message_id": id }));
     }
-    let text = msg_text(body)?;
-    let id = send_text(gid, &text, true)?;
+    let id = match segments_elems(body) {
+        Ok(Some(elems)) => send_elems(gid, elems, true)?,
+        Ok(None) => {
+            let text = msg_text(body)?;
+            send_text(gid, &text, true)?
+        }
+        Err(_) => return None,
+    };
     let rec = last_sent("group", gid);
     Some(match rec {
         Some(r) => json!({ "message_id": id, "message_seq": r.seq, "time": r.time }),
@@ -358,7 +443,17 @@ pub(crate) fn act_history(body: &str, single: bool) -> Option<Value> {
                 .collect()
         };
         let m = msgs.first()?;
-        return Some(json!({ "message": history_message_json(m) }));
+        let mut value = history_message_json(m);
+        let group = if scene == "group" { Some(peer) } else { None };
+        let peer_uid = if scene == "group" {
+            String::new()
+        } else {
+            resolve_uid_any(pid, peer).unwrap_or_default()
+        };
+        if let Some(segments) = value.get_mut("segments") {
+            fill_temp_urls(segments, pid, group, &peer_uid);
+        }
+        return Some(json!({ "message": value }));
     }
     let msgs = if scene == "friend" && start == 0 {
         let uid = resolve_uid_any(pid, peer)?;
@@ -407,7 +502,21 @@ pub(crate) fn act_history(body: &str, single: bool) -> Option<Value> {
         .first()
         .map(|m| m.sequence.saturating_sub(1))
         .filter(|v| *v > 0);
-    Some(history_list_json(&msgs, next))
+    let mut list = history_list_json(&msgs, next);
+    let group = if scene == "group" { Some(peer) } else { None };
+    let peer_uid = if scene == "group" {
+        String::new()
+    } else {
+        resolve_uid_any(pid, peer).unwrap_or_default()
+    };
+    if let Some(items) = list.get_mut("messages").and_then(|v| v.as_array_mut()) {
+        for item in items.iter_mut() {
+            if let Some(segments) = item.get_mut("segments") {
+                fill_temp_urls(segments, pid, group, &peer_uid);
+            }
+        }
+    }
+    Some(list)
 }
 
 pub(crate) fn act_mark_read(body: &str) -> bool {
@@ -449,7 +558,12 @@ pub(crate) fn history_message_json(m: &penguinfx_proto::HistoryMessage) -> Value
         "time": m.timestamp,
         "sender_id": m.sender_uin,
         "sender_name": &m.sender_name,
-        "segments": [{ "type": "text", "data": { "text": &m.text } }],
+        "segments": if m.rich.is_empty() {
+            json!([{ "type": "text", "data": { "text": &m.text } }])
+        } else {
+            serde_json::from_str::<Value>(&penguinfx_proto::segments_json(&m.rich))
+                .unwrap_or_else(|_| json!([{ "type": "text", "data": { "text": &m.text } }]))
+        },
         "text": &m.text,
     })
 }
@@ -589,6 +703,7 @@ mod tests {
             sender_uin: 4,
             sender_name: "n".to_string(),
             text: "hi \"x\"".to_string(),
+            rich: Vec::new(),
         }
     }
 

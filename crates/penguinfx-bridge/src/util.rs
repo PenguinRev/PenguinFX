@@ -9,10 +9,36 @@ pub(crate) fn qq_pid() -> String {
 }
 
 pub(crate) fn msg_text(body: &str) -> Option<String> {
-    if let Some(t) = extract(body, "text") {
-        return Some(t);
+    let value: serde_json::Value = serde_json::from_str(body).ok()?;
+    if let Some(t) = value.get("text").and_then(|v| v.as_str()) {
+        return Some(t.to_string());
     }
-    extract(body, "message")
+    match value.get("message")? {
+        serde_json::Value::String(s) => Some(s.clone()),
+        // Milky callers pass segments: [{"type":"text","data":{"text":"..."}}].
+        // Concatenate the text segments instead of shipping the raw JSON.
+        serde_json::Value::Array(items) => {
+            let mut out = String::new();
+            for item in items {
+                let kind = item.get("type").and_then(|v| v.as_str()).unwrap_or("");
+                if kind == "text" {
+                    if let Some(t) = item
+                        .get("data")
+                        .and_then(|d| d.get("text"))
+                        .and_then(|v| v.as_str())
+                    {
+                        out.push_str(t);
+                    }
+                }
+            }
+            if out.is_empty() {
+                None
+            } else {
+                Some(out)
+            }
+        }
+        _ => None,
+    }
 }
 
 pub(crate) fn oidb_ok(pid: u32, cmd: &str, req: &[u8]) -> bool {
@@ -36,11 +62,16 @@ pub(crate) fn oidb_ok(pid: u32, cmd: &str, req: &[u8]) -> bool {
 
 pub(crate) fn oidb_env(pid: u32, cmd: &str, req: &[u8]) -> Option<penguinfx_proto::OidbEnvelope> {
     let mut m = mojo::Mojo::connect(pid, "control").ok()?;
-    let (st, _msg, resp) = m.send(cmd, req).ok()?;
+    let (st, msg, resp) = m.send(cmd, req).ok()?;
     if st != 0 {
+        eprintln!("oidb: {} st={} msg={}", cmd, st, msg);
         return None;
     }
-    penguinfx_proto::decode_envelope(&resp)
+    let env = penguinfx_proto::decode_envelope(&resp);
+    if env.is_none() {
+        eprintln!("oidb: {} envelope decode failed ({}B)", cmd, resp.len());
+    }
+    env
 }
 
 pub(crate) fn raw_send(pid: u32, cmd: &str, req: &[u8]) -> Option<Vec<u8>> {
@@ -270,5 +301,84 @@ mod tests {
     fn missing_file_hashes_to_none() {
         assert!(md5_file("/nonexistent/pfx-test-file").is_none());
         assert!(sha1_file("/nonexistent/pfx-test-file").is_none());
+    }
+}
+
+fn b64url_decode(s: &str) -> Option<Vec<u8>> {
+    use base64::Engine;
+    let mut t: String = s.replace('-', "+").replace('_', "/");
+    while t.len() % 4 != 0 {
+        t.push('=');
+    }
+    base64::engine::general_purpose::STANDARD.decode(t).ok()
+}
+
+/// Resolve a resource id to a temporary download URL through the NTV2 rich
+/// media download service; the service is chosen from the id's app id.
+pub(crate) fn rich_media_url(
+    pid: u32,
+    group: Option<u32>,
+    peer_uid: &str,
+    resource: &str,
+) -> Option<String> {
+    let bytes = b64url_decode(resource)?;
+    let (store, app, ttl) = penguinfx_proto::decode_file_id(&bytes);
+    let (service, request) =
+        penguinfx_proto::encode_rich_media_download(app, store, ttl, resource, group, peer_uid)?;
+    let env = oidb_env(pid, &service, &request)?;
+    if env.error_code != 0 {
+        return None;
+    }
+    penguinfx_proto::decode_rich_media_download(&env.body)
+}
+
+/// Fill `temp_url` on image/record/video segments that arrived without one.
+pub(crate) fn fill_temp_urls_vec(
+    segments: &mut [serde_json::Value],
+    pid: u32,
+    group: Option<u32>,
+    peer_uid: &str,
+) {
+    for seg in segments.iter_mut() {
+        let kind = seg
+            .get("type")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        if !matches!(kind.as_str(), "image" | "record" | "video") {
+            continue;
+        }
+        let filled = seg
+            .pointer("/data/temp_url")
+            .and_then(|v| v.as_str())
+            .map(|s| !s.is_empty())
+            .unwrap_or(false);
+        if filled {
+            continue;
+        }
+        let resource = seg
+            .pointer("/data/resource_id")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .to_string();
+        if resource.is_empty() {
+            continue;
+        }
+        if let Some(url) = rich_media_url(pid, group, peer_uid, &resource) {
+            if let Some(data) = seg.get_mut("data").and_then(|d| d.as_object_mut()) {
+                data.insert("temp_url".to_string(), serde_json::Value::String(url));
+            }
+        }
+    }
+}
+
+pub(crate) fn fill_temp_urls(
+    segments: &mut serde_json::Value,
+    pid: u32,
+    group: Option<u32>,
+    peer_uid: &str,
+) {
+    if let Some(items) = segments.as_array_mut() {
+        fill_temp_urls_vec(items, pid, group, peer_uid);
     }
 }

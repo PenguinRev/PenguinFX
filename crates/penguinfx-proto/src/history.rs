@@ -9,6 +9,7 @@ pub struct HistoryMessage {
     pub sender_uin: u32,
     pub sender_name: String,
     pub text: String,
+    pub rich: Vec<u8>,
 }
 
 pub fn encode_group_history_request(group_uin: u32, start: u32, end: u32) -> Vec<u8> {
@@ -57,6 +58,7 @@ pub(crate) fn decode_push_msg(b: &[u8]) -> HistoryMessage {
         sender_uin: 0,
         sender_name: String::new(),
         text: String::new(),
+        rich: Vec::new(),
     };
     for_each_field(b, |f, w, _v, d| {
         if w != 2 {
@@ -96,6 +98,7 @@ pub(crate) fn decode_push_msg(b: &[u8]) -> HistoryMessage {
             for_each_field(d, |f2, w2, _v2, d2| {
                 if f2 == 1 && w2 == 2 {
                     m.text = decode_text_elems(d2);
+                    m.rich = d2.to_vec();
                 }
             });
         }

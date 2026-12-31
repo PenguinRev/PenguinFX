@@ -311,3 +311,49 @@ mod oidb_tests {
         assert_eq!(page.members[0].card, "测试昵称");
     }
 }
+
+#[cfg(test)]
+mod segments {
+    use crate::*;
+
+    fn rich_msg_elem(xml: &str, svc: u32) -> Vec<u8> {
+        use std::io::Write;
+        let mut compressed = vec![0x01u8];
+        let mut enc =
+            flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+        enc.write_all(xml.as_bytes()).unwrap();
+        compressed.extend_from_slice(&enc.finish().unwrap());
+        let mut rich = Vec::new();
+        bytes(1, &compressed, &mut rich);
+        uint32(2, svc, &mut rich);
+        let mut elem = Vec::new();
+        bytes(12, &rich, &mut elem);
+        elem
+    }
+
+    #[test]
+    fn xml_card_passes_through_untouched() {
+        let xml = "<msg serviceID=\"1\"><item><title>t</title><summary>s</summary></item></msg>";
+        let elem = rich_msg_elem(xml, 1);
+        let mut body = Vec::new();
+        bytes(2, &elem, &mut body);
+        let segs: serde_json::Value = serde_json::from_str(&segments_json(&body)).unwrap();
+        assert_eq!(segs[0]["type"], "xml");
+        assert_eq!(segs[0]["data"]["service_id"], 1);
+        assert_eq!(segs[0]["data"]["xml_payload"], xml);
+    }
+
+    #[test]
+    fn forward_xml_fills_title_preview_summary() {
+        let xml = "<msg serviceID=\"35\" m_resid=\"abc\"><item><title>A: 1</title><title>A: 2</title><summary>查看2条转发消息</summary></item></msg>";
+        let elem = rich_msg_elem(xml, 35);
+        let mut body = Vec::new();
+        bytes(2, &elem, &mut body);
+        let segs: serde_json::Value = serde_json::from_str(&segments_json(&body)).unwrap();
+        assert_eq!(segs[0]["type"], "forward");
+        assert_eq!(segs[0]["data"]["forward_id"], "abc");
+        assert_eq!(segs[0]["data"]["title"], "A: 1");
+        assert_eq!(segs[0]["data"]["preview"][0], "A: 2");
+        assert_eq!(segs[0]["data"]["summary"], "查看2条转发消息");
+    }
+}
