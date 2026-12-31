@@ -352,3 +352,79 @@ mod incoming_tests {
         assert_eq!(msg.text, "#pfx");
     }
 }
+
+/// A live OlPush message reduced to what a Milky event needs.
+pub struct PushMessage {
+    pub group_id: u32,
+    pub sender_uin: u32,
+    pub msg_id: u32,
+    pub sequence: u32,
+    pub timestamp: u32,
+    /// Raw JSON segment array carried by the rich-text element.
+    pub segments: String,
+}
+
+/// Decode one OlPush `MsgPush` body into [`PushMessage`].
+///
+/// Field layout mirrors [`decode_incoming`]; the difference is that this keeps
+/// the segment array and the content head instead of collapsing to plain text.
+pub fn decode_push(b: &[u8]) -> Option<PushMessage> {
+    let mut message: Option<&[u8]> = None;
+    for_each_field(b, |f, w, _v, d| {
+        if f == 1 && w == 2 {
+            message = Some(d);
+        }
+    });
+    let message = message?;
+
+    let mut out = PushMessage {
+        group_id: 0,
+        sender_uin: 0,
+        msg_id: 0,
+        sequence: 0,
+        timestamp: 0,
+        segments: String::new(),
+    };
+
+    for_each_field(message, |f, w, _v, d| {
+        if w != 2 {
+            return;
+        }
+        match f {
+            1 => for_each_field(d, |f2, w2, v2, d2| {
+                if f2 == 1 && w2 == 0 {
+                    out.sender_uin = v2 as u32;
+                } else if f2 == 8 && w2 == 2 {
+                    for_each_field(d2, |f3, w3, v3, _d3| {
+                        if f3 == 1 && w3 == 0 {
+                            out.group_id = v3 as u32;
+                        }
+                    });
+                }
+            }),
+            2 => for_each_field(d, |f2, w2, v2, _d2| {
+                if w2 != 0 {
+                    return;
+                }
+                match f2 {
+                    4 => out.msg_id = v2 as u32,
+                    5 => out.sequence = v2 as u32,
+                    6 => out.timestamp = v2 as u32,
+                    11 if out.sequence == 0 => out.sequence = v2 as u32,
+                    _ => {}
+                }
+            }),
+            3 => for_each_field(d, |f2, w2, _v2, d2| {
+                if f2 == 1 && w2 == 2 {
+                    out.segments = decode_text_elems(d2);
+                }
+            }),
+            _ => {}
+        }
+    });
+
+    if out.sender_uin == 0 {
+        return None;
+    }
+    Some(out)
+}

@@ -205,8 +205,11 @@ fn read_environ(pid: u32, key: &str) -> Option<String> {
 /// identity we can read locally and let the payload confirm it.
 fn spawn_login_reconcile(pid: u32) {
     thread::spawn(move || {
-        for attempt in 0..3 {
-            thread::sleep(Duration::from_millis(if attempt == 0 { 800 } else { 1500 }));
+        // A quick login can finish long after we inject (the container starts
+        // QQ and the bridge at the same time), so keep probing instead of
+        // giving up after a few seconds. The login edge still wins if it fires.
+        for attempt in 0..200 {
+            thread::sleep(Duration::from_millis(if attempt == 0 { 800 } else { 3000 }));
 
             if let Some((_, true)) = login_state() {
                 return;
@@ -229,6 +232,7 @@ fn spawn_login_reconcile(pid: u32) {
                             }));
                             if logged {
                                 eprintln!("[bridge] login reconciled uin={got}");
+                                crate::milky::start_refresh();
                                 return;
                             }
                         }
@@ -273,6 +277,12 @@ fn dispatch(frame: Frame) {
             } else {
                 frame.msg.trim().parse::<u64>().unwrap_or(0)
             };
+            let was_logged_in = LOGIN
+                .lock()
+                .ok()
+                .and_then(|l| *l)
+                .map(|(_, on)| on)
+                .unwrap_or(false);
             if let Ok(mut l) = LOGIN.lock() {
                 *l = Some((uin, logged_in));
             }
@@ -281,6 +291,12 @@ fn dispatch(frame: Frame) {
                 "uin": uin,
                 "logged_in": logged_in,
             }));
+            if logged_in {
+                crate::milky::start_refresh();
+            } else if was_logged_in && uin > 0 {
+                let event = crate::milky::offline_event(uin, "login_state");
+                crate::events::publish_packet(&event.to_string(), false);
+            }
         }
         mojo::OP_RECV_PACKET => {
             // One account, many downstreams. The packet is broadcast once and
@@ -297,6 +313,11 @@ fn dispatch(frame: Frame) {
             })
             .to_string();
             crate::events::publish_packet(&text, self_sent);
+            // Milky-shaped view of the same push, for downstream bots that
+            // cannot decode raw packets. Raw stays published above.
+            if let Some(event) = crate::milky::event_for(&frame) {
+                crate::events::publish_packet(&event.to_string(), self_sent);
+            }
             if !crate::cmd::should_ignore(&frame) {
                 crate::cmd::handle(&frame);
             }

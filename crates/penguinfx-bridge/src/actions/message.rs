@@ -201,8 +201,9 @@ pub(crate) fn act_send_private(body: &str) -> Option<Value> {
         .find(|m| m.msg_id == id as u32)
         .map(|m| (m.sequence, m.timestamp));
     if let Some((seq, ts)) = actual {
-        if let Some(r) = last_sent("friend", uin) {
-            remember_sent("friend", uin, seq, r.random, r.client_seq, ts);
+        let prev = last_sent("friend", uin);
+        if let Some(r) = prev {
+            remember_sent_inner("friend", uin, seq, r.random, r.client_seq, ts, r.seq);
         }
         return Some(json!({ "message_id": id, "message_seq": seq, "time": ts }));
     }
@@ -290,6 +291,10 @@ pub(crate) fn act_recall_private(body: &str) -> bool {
         None => return false,
     };
     let cached = lookup_sent("friend", peer, seq).or_else(|| last_sent("friend", peer));
+    let msg_seq: u32 = cached
+        .as_ref()
+        .map(|r| if r.inner_seq > 0 { r.inner_seq } else { r.seq })
+        .unwrap_or(seq);
     let client_seq: u32 = extract(body, "client_sequence")
         .and_then(|v| v.trim().trim_matches('"').parse().ok())
         .or_else(|| cached.as_ref().map(|r| r.client_seq))
@@ -305,7 +310,7 @@ pub(crate) fn act_recall_private(body: &str) -> bool {
     raw_send(
         pid,
         "trpc.msg.msg_svc.MsgService.SsoC2CRecallMsg",
-        &penguinfx_proto::encode_c2c_recall(&target, client_seq, seq, random, ts),
+        &penguinfx_proto::encode_c2c_recall(&target, client_seq, msg_seq, random, ts),
     )
     .is_some()
 }

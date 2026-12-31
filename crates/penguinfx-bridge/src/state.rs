@@ -48,6 +48,7 @@ pub(crate) struct SentRecord {
     pub(crate) random: u32,
     pub(crate) client_seq: u32,
     pub(crate) time: u32,
+    pub(crate) inner_seq: u32,
 }
 
 pub(crate) static SENT: Mutex<Vec<SentRecord>> = Mutex::new(Vec::new());
@@ -67,6 +68,18 @@ pub(crate) fn remember_sent(
     client_seq: u32,
     time: u32,
 ) {
+    remember_sent_inner(scene, peer, seq, random, client_seq, time, 0)
+}
+
+pub(crate) fn remember_sent_inner(
+    scene: &str,
+    peer: u32,
+    seq: u32,
+    random: u32,
+    client_seq: u32,
+    time: u32,
+    inner_seq: u32,
+) {
     if seq == 0 {
         return;
     }
@@ -78,12 +91,42 @@ pub(crate) fn remember_sent(
             random,
             client_seq,
             time,
+            inner_seq,
         });
         if v.len() > 512 {
             let drain = v.len() - 512;
             v.drain(0..drain);
         }
     }
+}
+
+static MSG_SEQ: Mutex<Vec<(u32, u32, u32)>> = Mutex::new(Vec::new());
+
+/// Private messages carry a message id on the wire, but a recall notice only
+/// repeats that id, not the conversation sequence. Remember the mapping while
+/// the message itself is still in hand.
+pub(crate) fn remember_msg_seq(peer: u32, msg_id: u32, seq: u32) {
+    if peer == 0 || msg_id == 0 || seq == 0 {
+        return;
+    }
+    if let Ok(mut v) = MSG_SEQ.lock() {
+        v.push((peer, msg_id, seq));
+        if v.len() > 2048 {
+            let drain = v.len() - 2048;
+            v.drain(0..drain);
+        }
+    }
+}
+
+pub(crate) fn lookup_msg_seq(peer: u32, msg_id: u32) -> Option<u32> {
+    if msg_id == 0 {
+        return None;
+    }
+    let v = MSG_SEQ.lock().ok()?;
+    v.iter()
+        .rev()
+        .find(|(p, m, _)| *p == peer && *m == msg_id)
+        .map(|(_, _, s)| *s)
 }
 
 pub(crate) fn lookup_sent(scene: &str, peer: u32, seq: u32) -> Option<SentRecord> {

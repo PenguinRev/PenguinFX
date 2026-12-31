@@ -562,6 +562,43 @@ pub(crate) fn act_get_group_info(body: &str) -> Option<Value> {
     }))
 }
 
+/// True when the logged-in account owns the group, in which case quitting
+/// makes QQ disband it. The server only tells the actor "you left", so the
+/// disband event has to be produced here.
+pub(crate) fn quit_group_owner(body: &str) -> bool {
+    let gid: u32 =
+        match extract(body, "group_id").and_then(|v| v.trim().trim_matches('"').parse().ok()) {
+            Some(v) => v,
+            None => return false,
+        };
+    let pid: u32 = match qq_pid().parse() {
+        Ok(v) => v,
+        Err(_) => return false,
+    };
+    let req = penguinfx_proto::encode_group_detail_request(gid as u64);
+    let mut m = match mojo::Mojo::connect(pid, "control") {
+        Ok(v) => v,
+        Err(_) => return false,
+    };
+    let (st, _msg, resp) = match m.send("OidbSvcTrpcTcp.0x88d_0", &req) {
+        Ok(v) => v,
+        Err(_) => return false,
+    };
+    if st != 0 {
+        return false;
+    }
+    let env = match penguinfx_proto::decode_envelope(&resp) {
+        Some(v) => v,
+        None => return false,
+    };
+    let g = match penguinfx_proto::decode_group_detail(&env.body) {
+        Some(v) => v,
+        None => return false,
+    };
+    let self_uin = crate::session::login_state().map(|(u, _)| u).unwrap_or(0);
+    self_uin > 0 && crate::milky::uin_of(&g.owner_uid) == self_uin
+}
+
 pub(crate) fn act_quit_group(body: &str) -> bool {
     let gid: u32 =
         match extract(body, "group_id").and_then(|v| v.trim().trim_matches('"').parse().ok()) {

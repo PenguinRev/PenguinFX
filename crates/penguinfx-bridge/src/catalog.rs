@@ -74,13 +74,23 @@ pub(crate) const EVENTS: &[(&str, bool)] = &[
     ("message_receive", true),
     ("message_recall", true),
     ("friend_request", true),
+    ("friend_nudge", true),
+    ("friend_file_upload", true),
     ("group_join_request", true),
     ("group_invited_join_request", true),
     ("group_invitation", true),
     ("group_member_increase", true),
     ("group_member_decrease", true),
+    ("group_admin_change", true),
+    ("group_disband", true),
+    ("group_name_change", true),
+    ("group_whole_mute", true),
+    ("group_mute", true),
     ("group_message_reaction", true),
     ("group_nudge", true),
+    ("group_essence_message_change", true),
+    ("group_file_upload", true),
+    ("peer_pin_change", true),
 ];
 
 pub(crate) fn lookup(action: &str) -> Option<(&'static str, bool)> {

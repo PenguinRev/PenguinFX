@@ -14,6 +14,7 @@ mod config;
 mod events;
 mod http;
 mod inject;
+mod milky;
 mod mojo;
 mod session;
 mod state;

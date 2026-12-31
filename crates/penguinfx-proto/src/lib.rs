@@ -11,6 +11,7 @@ mod history;
 mod message;
 mod oidb;
 mod private_files;
+mod push;
 mod social;
 mod wire;
 
@@ -22,6 +23,7 @@ pub use history::*;
 pub use message::*;
 pub use oidb::*;
 pub use private_files::*;
+pub use push::*;
 pub use social::*;
 pub(crate) use wire::*;
 

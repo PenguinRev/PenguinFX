@@ -454,8 +454,29 @@ pub(crate) fn handle_api(stream: &mut TcpStream, action: &str, body: &str, auth_
         return;
     }
     if action == "quit_group" {
+        let was_owner = quit_group_owner(&body);
         let ok = act_quit_group(&body);
         if ok {
+            if was_owner {
+                if let Some((self_uin, true)) = crate::session::login_state() {
+                    let gid = extract(&body, "group_id")
+                        .and_then(|v| v.trim().trim_matches('"').parse::<u64>().ok())
+                        .unwrap_or(0);
+                    let event = json!({
+                        "event_type": "group_disband",
+                        "time": std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map(|d| d.as_secs())
+                            .unwrap_or(0),
+                        "self_id": self_uin,
+                        "data": {
+                            "group_id": gid,
+                            "operator_id": self_uin,
+                        }
+                    });
+                    crate::events::publish_packet(&event.to_string(), false);
+                }
+            }
             ok_null(stream);
         } else {
             fail(stream, "quit group failed");
@@ -602,10 +623,39 @@ pub(crate) fn handle_api(stream: &mut TcpStream, action: &str, body: &str, auth_
             if let Ok(mut v) = PINS.lock() {
                 v.retain(|p| p != &peer);
                 if on {
-                    v.push(peer);
+                    v.push(peer.clone());
                 }
                 drop(v);
                 pins_save();
+            }
+            // Local change, so the event is produced here rather than read
+            // off a push packet.
+            if let Some((self_uin, true)) = crate::session::login_state() {
+                let scene = extract(body, "message_scene")
+                    .map(|v| v.trim().trim_matches('"').to_string())
+                    .filter(|v| !v.is_empty())
+                    .unwrap_or_else(|| {
+                        if peer.starts_with('g') {
+                            "group".to_string()
+                        } else {
+                            "friend".to_string()
+                        }
+                    });
+                let peer_id = peer.trim_start_matches('g').parse::<u64>().unwrap_or(0);
+                let event = json!({
+                    "event_type": "peer_pin_change",
+                    "time": std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map(|d| d.as_secs())
+                        .unwrap_or(0),
+                    "self_id": self_uin,
+                    "data": {
+                        "message_scene": scene,
+                        "peer_id": peer_id,
+                        "is_pinned": on,
+                    }
+                });
+                crate::events::publish_packet(&event.to_string(), false);
             }
         }
         ok_null(stream);
