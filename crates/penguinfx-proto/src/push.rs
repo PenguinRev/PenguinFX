@@ -973,9 +973,7 @@ fn bytes_field<'a>(b: &'a [u8], field: u32) -> &'a [u8] {
     out
 }
 
-// ---------------------------------------------------------------------------
 // Group member change (33 / 34 / 85)
-// ---------------------------------------------------------------------------
 
 #[derive(Default)]
 pub struct GroupChange {
@@ -1021,9 +1019,7 @@ pub fn decode_group_change(b: &[u8]) -> GroupChange {
     out
 }
 
-// ---------------------------------------------------------------------------
 // Self join (85): its own message, operator UID sits on field 3
-// ---------------------------------------------------------------------------
 
 pub fn decode_self_join(b: &[u8]) -> GroupChange {
     let mut out = GroupChange::default();
@@ -1035,9 +1031,7 @@ pub fn decode_self_join(b: &[u8]) -> GroupChange {
     out
 }
 
-// ---------------------------------------------------------------------------
 // Group join / invitation / invite (84 / 525 / 87)
-// ---------------------------------------------------------------------------
 
 #[derive(Default)]
 pub struct GroupInviteInfo {
@@ -1094,9 +1088,7 @@ pub fn decode_group_invitation(b: &[u8]) -> GroupInviteInfo {
     out
 }
 
-// ---------------------------------------------------------------------------
 // Friend request / friend recall (0x210)
-// ---------------------------------------------------------------------------
 
 #[derive(Default)]
 pub struct PushFriendRequest {
@@ -1194,9 +1186,7 @@ pub fn decode_friend_recall(b: &[u8], by_self: bool) -> FriendRecallInfo {
     out
 }
 
-// ---------------------------------------------------------------------------
 // 0x2DC: recall / reaction / poke
-// ---------------------------------------------------------------------------
 
 #[derive(Default)]
 pub struct GroupRecallInfo {
@@ -1402,9 +1392,7 @@ mod tests {
     }
 }
 
-// ---------------------------------------------------------------------------
 // Remaining Milky event sources
-// ---------------------------------------------------------------------------
 
 pub const PKG_GROUP_ADMIN_CHANGED: u32 = 44;
 pub const PKG_PRIVATE_FILE_MESSAGE: u32 = 529;

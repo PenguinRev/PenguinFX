@@ -177,9 +177,7 @@ pub fn decode_read_report_result(b: &[u8]) -> u32 {
     code
 }
 
-// ---------------------------------------------------------------------------
 // Milky 1.3 support: friends, profiles, group requests, long messages
-// ---------------------------------------------------------------------------
 
 /// Message bodies carry a JSON segment array; keep only the text segments.
 fn text_from_payload(raw: &str) -> String {
