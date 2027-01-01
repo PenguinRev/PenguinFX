@@ -1,0 +1,10 @@
+target/
+dist/
+.git/
+.github/
+tests/
+tools/
+assets/
+*.tar.gz
+*.sha256
+*.log

@@ -1,0 +1,107 @@
+# Docker 部署
+
+本文只讲容器这一条路。裸机部署见 [部署教程](./deploy.md)，能力范围见 [能力列表](./ability.md)。
+
+## 1. 前置
+
+- Linux 主机，x86_64 或 arm64
+- Docker 24+ 与 compose v2
+- 一个能扫码登录的 QQ 账号
+- 仅用于自有账号、自有设备与已获授权的环境
+
+## 2. 镜像构成
+
+`Dockerfile` 分三段：
+
+| 阶段 | 做什么 |
+| --- | --- |
+| `build` | 编译 `penguinfx-bridge`、`penguinfx-hexbody`、`penguinfx-mojo` |
+| `fetch` | 按固定 URL 拉 QQ 安装包，校验 sha256 |
+| `runtime` | 装 QQ 与 Electron 依赖，带 Xvfb、x11vnc、dbus、nodejs、中文字体 |
+
+QQ 与 bridge 都以 `qq` 用户运行，注入才有权限。`/opt/QQ` 对 `qq` 只读，版本因此跟着镜像走。
+
+## 3. 版本锁定
+
+`docker/qq-manifest.json` 记录版本、build 号、直链与 sha256：
+
+```json
+"pinned": {
+  "version": "3.2.36",
+  "build": "54395",
+  "arch": {
+    "amd64": { "url": "https://.../QQ_3.2.36_261216_amd64_01.deb", "sha256": "" }
+  }
+}
+```
+
+官方只提供 `latest` 指针，所以这里存的是固定直链。`sha256` 第一次下载后回填，之后每次构建都会校验。
+
+取哈希的办法：先放行一次未固定校验的构建，日志会打印实际值。
+
+```bash
+docker build -t penguinfx:probe \
+  --build-arg QQ_URL="$(jq -r .pinned.arch.amd64.url docker/qq-manifest.json)" \
+  --build-arg QQ_ALLOW_UNPINNED=1 .
+```
+
+把打印出来的 sha256 写回 manifest，之后构建按固定校验和进行，`QQ_ALLOW_UNPINNED` 可以撤掉。
+
+## 4. 构建
+
+```bash
+docker build -t penguinfx:1.2.0 \
+  --build-arg QQ_URL="$(jq -r .pinned.arch.amd64.url docker/qq-manifest.json)" \
+  --build-arg QQ_SHA256="$(jq -r .pinned.arch.amd64.sha256 docker/qq-manifest.json)" .
+```
+
+arm64 换 `.pinned.arch.arm64` 的两个字段，并加 `--platform linux/arm64`。
+
+## 5. 首次登录
+
+容器里靠 Xvfb 提供画面，x11vnc 把它露在 5900，compose 只绑 `127.0.0.1`。
+
+1. `docker compose up -d`
+2. 本机 VNC 客户端连 `127.0.0.1:5900`
+3. 看到 QQ 登录窗，手机扫码
+4. 登录态写进 `qq-home` 卷
+
+远程主机走 SSH 隧道：
+
+```bash
+ssh -L 5900:127.0.0.1:5900 user@host
+```
+
+登录态持久化之后，把 `.env` 里的 `PFX_VNC` 设为 `0`，VNC 随之关闭。
+
+## 6. 运行
+
+```bash
+printf 'BRIDGE_TOKEN=%s\n' "$(openssl rand -hex 16)" > .env
+docker compose up -d
+curl -s http://127.0.0.1:8080/health
+```
+
+compose 里已经配好这几项，改动前先看清楚：
+
+| 配置 | 值 | 原因 |
+| --- | --- | --- |
+| `cap_add` | `SYS_PTRACE` | 注入要往目标进程写内存 |
+| `security_opt` | `seccomp=unconfined` | 默认 seccomp 会拦下注入 |
+| `shm_size` | `1gb` | Electron 需要更大的 `/dev/shm` |
+| `init` | `true` | QQ 与 bridge 两个进程，信号要有人收 |
+| `start_period` | `180s` | 首次要等 QQ 起来再完成注入 |
+
+## 7. 数据与升级
+
+- `qq-home` 卷存登录态，重建镜像后继续用
+- 升级 QQ：改 manifest 的 `version`、`build`、`url`、`sha256`，重建镜像
+- 升级 bridge：换镜像 tag，卷保持原样
+
+## 8. 常见问题
+
+- **构建报 sha256 未固定**：按第 3 节取一次哈希回填
+- **下载 403**：出口被 CDN 拒了，把 manifest 里的 url 换成自建镜像地址
+- **容器起不来**：看 `docker compose logs`，Xvfb 与 dbus 的报错都在最前面
+- **注入失败**：先看 `get_impl_info` 的 `status.error`，可能是版本闸门拦下了
+- **扫码后重启又要扫**：`qq-home` 卷没挂上，或者容器被 `--rm` 清掉了

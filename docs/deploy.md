@@ -1,6 +1,6 @@
 # 部署教程
 
-PenguinFX 支持 Linux x86_64 / aarch64 与 Windows x64。本文只讲怎么跑起来，能力范围见 [能力列表](./ability.md)。
+PenguinFX 支持 Linux x86_64 / aarch64 与 Windows x64。本文只讲怎么跑起来，能力范围见 [能力列表](./ability.md)，容器部署见 [Docker 部署](./docker.md)。
 
 ## 1. 准备
 
@@ -143,7 +143,7 @@ $env:QQ_PID = "<pid>"
 
 ### 4.5 容器内常驻
 
-容器场景用 `scripts/container-start.sh`：等 QQ 起来后在前台守护 bridge，bridge 自己完成接入。该脚本随 `dist/scripts/` 分发。
+容器部署单独成章，见 [Docker 部署](./docker.md)。`scripts/container-start.sh` 是容器里的守护脚本，随 `dist/scripts/` 分发。
 
 ## 5. 验证
 

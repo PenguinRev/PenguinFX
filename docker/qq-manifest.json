@@ -1,0 +1,27 @@
+{
+  "pinned": {
+    "version": "3.2.36",
+    "build": "54395",
+    "release_date": "2026-12-16",
+    "note": "build 号取自客户端关于页；3.2.36 的包名只保留版本与日期，build 号单独记一份用于人工核对",
+    "arch": {
+      "amd64": {
+        "url": "https://qqdl.gtimg.cn/qqfile/QQNTV2/9.9.38/release/1f13231a/QQ_3.2.36_261216_amd64_01.deb",
+        "sha256": ""
+      },
+      "arm64": {
+        "url": "https://qqdl.gtimg.cn/qqfile/QQNTV2/9.9.38/release/1f13231a/QQ_3.2.36_261216_arm64_01.deb",
+        "sha256": ""
+      }
+    }
+  },
+  "source": {
+    "config": "https://qq-web.cdn-go.cn/im.qq.com_new/latest/rainbow/pcConfig.json",
+    "changelog": "https://qq-web.cdn-go.cn/im.qq.com_new/latest/rainbow/linuxLog.js",
+    "note": "官方只提供 latest 指针，版本化快照需自建；直链在部分出口返回 403，建议自建镜像后把 url 换成镜像地址"
+  },
+  "tested_with": {
+    "snowluma_tree": "f7f6b0199b948677f0249e04a00095c170b9d7c9",
+    "payload": "payload/manifest.json"
+  }
+}

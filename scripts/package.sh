@@ -102,6 +102,7 @@ copy "$ROOT/payload/README.md" "$PKG/payload/"
 copy "$ROOT/configs/bridge.env.example" "$PKG/configs/"
 copy "$ROOT/docs/deploy.md" "$PKG/docs/"
 copy "$ROOT/docs/ability.md" "$PKG/docs/"
+copy "$ROOT/docs/docker.md" "$PKG/docs/"
 copy "$ROOT/README.md" "$PKG/"
 copy "$ROOT/LICENSE" "$PKG/"
 
@@ -124,6 +125,7 @@ for path in \
     configs/bridge.env.example \
     docs/deploy.md \
     docs/ability.md \
+    docs/docker.md \
     README.md \
     LICENSE; do
     grep -qx "$NAME/$path" "$STAGE/tar-list.txt" || die "incomplete package: missing $path"
