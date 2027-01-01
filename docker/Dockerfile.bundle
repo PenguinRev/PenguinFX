@@ -50,8 +50,11 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
  && rm -rf /var/lib/apt/lists/*
 
 COPY --from=fetch /pkg/qq.deb /tmp/qq.deb
-RUN apt-get install -y /tmp/qq.deb \
+# 上一步把包列表删掉了，这里重新拉一次，否则 deb 的依赖解析不到。
+RUN apt-get update \
+ && apt-get install -y /tmp/qq.deb \
  && rm -f /tmp/qq.deb \
+ && rm -rf /var/lib/apt/lists/* \
  && test -x /opt/QQ/qq
 
 RUN useradd -m -u 1000 -s /bin/bash qq
