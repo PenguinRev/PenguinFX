@@ -57,8 +57,11 @@
   "definitions": {
     "versionEntry": {
       "type": "object",
-      "required": ["version"],
+      "anyOf": [{ "required": ["version"] }, { "required": ["build"] }],
       "properties": {
+        "platform": {
+          "$ref": "#/definitions/platformName"
+        },
         "version": {
           "$ref": "#/definitions/versionString"
         },
@@ -73,8 +76,11 @@
     },
     "badEntry": {
       "type": "object",
-      "required": ["version"],
+      "anyOf": [{ "required": ["version"] }, { "required": ["build"] }],
       "properties": {
+        "platform": {
+          "$ref": "#/definitions/platformName"
+        },
         "version": {
           "$ref": "#/definitions/versionString"
         },
@@ -91,6 +97,11 @@
         }
       }
     },
+    "platformName": {
+      "type": "string",
+      "enum": ["linux", "windows"],
+      "description": "条目适用的平台。缺省表示对任何平台生效，用于手写的粗粒度条目"
+    },
     "versionString": {
       "type": "string",
       "pattern": "^[0-9]+(\\.[0-9]+){1,3}$",
@@ -99,7 +110,7 @@
     "buildString": {
       "type": "string",
       "pattern": "^[0-9]+$",
-      "description": "可选的 build 号，取自 package.json 的 buildVersion / build / buildNumber，例如 54395。带 build 的条目只对该 build 生效"
+      "description": "build 号，取自 package.json 的 buildVersion / build / buildNumber，例如 54395。build 是唯一键，带 build 的条目只对该 build 生效；不带 build 的条目按 version 覆盖该版本的全部构建"
     }
   }
 }

@@ -25,6 +25,16 @@ const FETCH_TIMEOUT: Duration = Duration::from_secs(5);
 pub struct QqVersion {
     pub version: String,
     pub build: Option<String>,
+    pub platform: String,
+}
+
+/// 当前平台标识，取值与清单里的 `platform` 字段一致。
+pub fn current_platform() -> String {
+    match std::env::consts::OS {
+        "linux" => "linux".to_string(),
+        "windows" => "windows".to_string(),
+        other => other.to_string(),
+    }
 }
 
 impl QqVersion {
@@ -44,15 +54,27 @@ pub struct Verdict {
 }
 
 fn permit(reason: impl Into<String>) -> Verdict {
-    Verdict { allow: true, warn: false, reason: reason.into() }
+    Verdict {
+        allow: true,
+        warn: false,
+        reason: reason.into(),
+    }
 }
 
 fn permit_warn(reason: impl Into<String>) -> Verdict {
-    Verdict { allow: true, warn: true, reason: reason.into() }
+    Verdict {
+        allow: true,
+        warn: true,
+        reason: reason.into(),
+    }
 }
 
 fn deny(reason: impl Into<String>) -> Verdict {
-    Verdict { allow: false, warn: false, reason: reason.into() }
+    Verdict {
+        allow: false,
+        warn: false,
+        reason: reason.into(),
+    }
 }
 
 /// 候选安装目录，环境变量优先，其次平台默认值。
@@ -105,6 +127,7 @@ pub fn detect() -> Option<QqVersion> {
         return Some(QqVersion {
             version: version.to_string(),
             build,
+            platform: current_platform(),
         });
     }
     None
@@ -227,13 +250,22 @@ fn entries<'a>(manifest: &'a Value, key: &str) -> &'a [Value] {
         .unwrap_or(&[])
 }
 
+/// 条目与客户端版本的匹配规则。
+///
+/// `platform` 缺省时对任何平台生效，用于手写的粗粒度条目。`build` 是唯一键，
+/// 带 build 的条目只比 build；不带 build 的条目按 version 覆盖该版本的全部构建。
 fn matches(entry: &Value, version: &QqVersion) -> bool {
-    if entry.get("version").and_then(|v| v.as_str()) != Some(version.version.as_str()) {
-        return false;
+    if let Some(want) = entry.get("platform").and_then(|v| v.as_str()) {
+        if want != version.platform {
+            return false;
+        }
     }
-    match entry.get("build").and_then(|v| v.as_str()) {
-        Some(want) => version.build.as_deref() == Some(want),
-        None => true,
+    if let Some(want) = entry.get("build").and_then(|v| v.as_str()) {
+        return version.build.as_deref() == Some(want);
+    }
+    match entry.get("version").and_then(|v| v.as_str()) {
+        Some(want) => want == version.version,
+        None => false,
     }
 }
 
@@ -267,7 +299,9 @@ pub fn check(manifest: &Value, version: &QqVersion) -> Verdict {
                 .get("reason")
                 .and_then(|v| v.as_str())
                 .unwrap_or("该版本会破坏注入");
-            return deny(format!("compat: QQ {shown} 在 knownBadVersions 中：{reason}"));
+            return deny(format!(
+                "compat: QQ {shown} 在 knownBadVersions 中：{reason}"
+            ));
         }
     }
 
@@ -295,7 +329,9 @@ pub fn check(manifest: &Value, version: &QqVersion) -> Verdict {
         return permit(format!("compat: QQ {shown} 在 knownGoodVersions 中"));
     }
     if !allow_unknown {
-        return deny(format!("compat: QQ {shown} 不在 knownGoodVersions 中，且策略不允许未知版本"));
+        return deny(format!(
+            "compat: QQ {shown} 不在 knownGoodVersions 中，且策略不允许未知版本"
+        ));
     }
     if warn_unknown {
         return permit_warn(format!("compat: QQ {shown} 未在清单中，按未知版本放行"));
@@ -308,9 +344,14 @@ mod tests {
     use super::*;
 
     fn v(version: &str, build: Option<&str>) -> QqVersion {
+        vp(version, build, "linux")
+    }
+
+    fn vp(version: &str, build: Option<&str>, platform: &str) -> QqVersion {
         QqVersion {
             version: version.to_string(),
             build: build.map(|b| b.to_string()),
+            platform: platform.to_string(),
         }
     }
 
@@ -337,6 +378,37 @@ mod tests {
         );
         assert!(!check(&m, &v("3.2.36", Some("54395"))).allow);
         assert!(check(&m, &v("3.2.36", Some("54396"))).allow);
+    }
+
+    #[test]
+    fn build_only_entry_matches_without_version() {
+        let m = manifest(
+            r#"{"policy":{"allowUnknown":true},"knownGoodVersions":[],
+                "knownBadVersions":[{"build":"54395","reason":"hook 崩"}]}"#,
+        );
+        assert!(!check(&m, &v("3.2.36", Some("54395"))).allow);
+        assert!(!check(&m, &v("3.2.99", Some("54395"))).allow);
+        assert!(check(&m, &v("3.2.36", Some("54396"))).allow);
+    }
+
+    #[test]
+    fn platform_scoped_entry_ignores_other_platform() {
+        let m = manifest(
+            r#"{"policy":{"allowUnknown":true},"knownGoodVersions":[],
+                "knownBadVersions":[{"platform":"windows","build":"54395"}]}"#,
+        );
+        assert!(!check(&m, &vp("3.2.36", Some("54395"), "windows")).allow);
+        assert!(check(&m, &vp("3.2.36", Some("54395"), "linux")).allow);
+    }
+
+    #[test]
+    fn entry_without_platform_applies_everywhere() {
+        let m = manifest(
+            r#"{"policy":{"allowUnknown":true},"knownGoodVersions":[],
+                "knownBadVersions":[{"build":"54395"}]}"#,
+        );
+        assert!(!check(&m, &vp("3.2.36", Some("54395"), "linux")).allow);
+        assert!(!check(&m, &vp("3.2.36", Some("54395"), "windows")).allow);
     }
 
     #[test]
