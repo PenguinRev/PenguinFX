@@ -58,6 +58,21 @@ docker build -t penguinfx:probe \
 
 ## 4. 构建
 
+发版时 CI 会把镜像推到 `ghcr.io/penguinrev/penguinfx`，tag 与 release tag 一致（带 `v` 前缀）：
+
+```bash
+docker pull ghcr.io/penguinrev/penguinfx:v1.2.0
+```
+
+镜像哈希随 release 附件发布，文件名 `docker-sha256.txt`，含多架构 manifest 与
+各平台 digest，可以按 digest 固定：
+
+```bash
+docker pull ghcr.io/penguinrev/penguinfx@sha256:<manifest digest>
+```
+
+自己构建：
+
 ```bash
 docker build -t penguinfx:1.2.0 \
   --build-arg QQ_URL="$(jq -r .pinned.arch.amd64.url docker/qq-manifest.json)" \
