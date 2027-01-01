@@ -57,7 +57,7 @@ dispatch = "broadcast"
 # whichever answers first. Env: PFX_REQUIRE_MANIFEST_PASS
 require_manifest_pass = false
 
-# --- Downstream bots -------------------------------------------------------
+#  Downstream bots
 #
 # No [[instance]] block at all means one implicit instance named "default"
 # that inherits every value above — identical to the single-bot build.

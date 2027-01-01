@@ -13,7 +13,7 @@
 ARG RUST_IMAGE=rust:1-bookworm
 ARG RUNTIME_IMAGE=debian:bookworm-slim
 
-# ------------------------------------------------------------------ build ---
+# build
 FROM ${RUST_IMAGE} AS build
 WORKDIR /src
 COPY Cargo.toml Cargo.lock ./
@@ -21,7 +21,7 @@ COPY crates ./crates
 RUN cargo build --release --workspace \
  && cargo build --release -p penguinfx-mojo --features cli
 
-# ------------------------------------------------------------------ fetch ---
+# fetch
 FROM ${RUNTIME_IMAGE} AS fetch
 ARG QQ_URL
 ARG QQ_SHA256=""
@@ -36,7 +36,7 @@ RUN --mount=type=cache,target=/var/cache/qq \
     QQ_URL="$QQ_URL" QQ_SHA256="$QQ_SHA256" QQ_ALLOW_UNPINNED="$QQ_ALLOW_UNPINNED" \
     /usr/local/bin/fetch-qq
 
-# ---------------------------------------------------------------- runtime ---
+# runtime
 FROM ${RUNTIME_IMAGE}
 ENV DEBIAN_FRONTEND=noninteractive \
     DISPLAY=:99 \

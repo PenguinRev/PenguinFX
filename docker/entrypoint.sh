@@ -9,7 +9,7 @@ log() { printf '[entrypoint] %s\n' "$*"; }
 DISPLAY_NUM=${DISPLAY:-:99}
 export DISPLAY="$DISPLAY_NUM"
 
-# ---------------------------------------------------------------- Xvfb -----
+# Xvfb
 Xvfb "$DISPLAY_NUM" -screen 0 "${XVFB_GEOMETRY:-1280x800x24}" -nolisten tcp &
 xvfb_pid=$!
 
@@ -23,13 +23,13 @@ if ! xdpyinfo -display "$DISPLAY_NUM" >/dev/null 2>&1; then
 fi
 log "Xvfb 就绪 $DISPLAY_NUM (pid $xvfb_pid)"
 
-# ------------------------------------------------------------ session bus --
+# session bus
 if [ -z "${DBUS_SESSION_BUS_ADDRESS:-}" ]; then
     eval "$(dbus-launch --sh-syntax)"
     export DBUS_SESSION_BUS_ADDRESS DBUS_SESSION_BUS_PID
 fi
 
-# ------------------------------------------------------------------ VNC ----
+# VNC
 # 首次登录要扫码，容器里靠 Xvfb 提供画面，再通过 VNC 露出来。
 # 登录态持久化之后可以把 PFX_VNC 设为 0 关掉。
 if [ "${PFX_VNC:-1}" = "1" ]; then
@@ -42,7 +42,7 @@ if [ "${PFX_VNC:-1}" = "1" ]; then
     fi
 fi
 
-# ------------------------------------------------------------------- QQ ----
+# QQ
 QQ_BIN=${QQ_BIN:-/opt/QQ/qq}
 if [ ! -x "$QQ_BIN" ]; then
     log "找不到 $QQ_BIN"
