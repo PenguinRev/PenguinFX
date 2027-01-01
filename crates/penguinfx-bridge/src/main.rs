@@ -1,5 +1,5 @@
 use std::fs::File;
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, IsTerminal, Read, Write};
 use std::net::{TcpListener, TcpStream, ToSocketAddrs};
 use std::process::Command;
 use std::sync::mpsc::Sender;
@@ -28,6 +28,39 @@ pub(crate) use catalog::*;
 pub(crate) use http::*;
 pub(crate) use state::*;
 pub(crate) use util::*;
+
+/// Startup banner glyphs.
+const BANNER_ART: &str = r#"
+______                           _        
+| ___ \                         (_)       
+| |_/ /___  _ __    __ _  _   _  _  _ __  
+|  __// _ \| '_ \  / _` || | | || || '_ \ 
+| |  |  __/| | | || (_| || |_| || || | | |
+\_|   \___||_| |_| \__, | \__,_||_||_| |_|
+______ __   __      __/ |                 
+|  ___|\ \ / /     |___/                  
+| |_    \ V /                             
+|  _|   /   \                             
+| |    / /^\ \                            
+\_|    \/   \/                            
+"#;
+
+/// Project home, printed under the banner.
+const BANNER_SOURCE: &str = "https://github.com/PenguinRev/PenguinFX";
+
+/// Year of first publication. AGPL notices do not roll forward, so this stays
+/// fixed rather than tracking the current year.
+const BANNER_YEAR: &str = "2026";
+
+/// Print the startup banner, but only to an interactive terminal.
+fn print_banner() {
+    if !std::io::stdout().is_terminal() {
+        return;
+    }
+    println!("{BANNER_ART}");
+    println!("{BANNER_SOURCE}");
+    println!("(c) {BANNER_YEAR} PenguinFX AGPL-3.0-only");
+}
 
 fn main() {
     // Configuration first: `config.toml` with the environment as an explicit
@@ -64,6 +97,7 @@ fn main() {
     cmd::mark_start();
     pins_load();
     events::init();
+    print_banner();
     println!("[bridge] listening http://{}", addr);
     match inject::payload_pair() {
         Some((addon, lib)) => {
