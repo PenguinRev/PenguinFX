@@ -23,21 +23,30 @@ QQ 与 bridge 都以 `qq` 用户运行，注入才有权限。`/opt/QQ` 对 `qq`
 
 ## 3. 版本锁定
 
-`docker/qq-manifest.json` 记录版本、build 号、直链与 sha256：
+`docker/qq-manifest.json` 记录版本、build 号、直链与校验和：
 
 ```json
 "pinned": {
   "version": "3.2.36",
-  "build": "54395",
+  "build": "55723",
   "arch": {
-    "amd64": { "url": "https://.../QQ_3.2.36_261216_amd64_01.deb", "sha256": "" }
+    "amd64": {
+      "url": "https://.../linuxqq_3.2.36-55723_amd64.deb",
+      "sha256": "68da7d61...",
+      "sha512": "43ff5429..."
+    }
   }
 }
 ```
 
-官方只提供 `latest` 指针，所以这里存的是固定直链。`sha256` 第一次下载后回填，之后每次构建都会校验。
+官方只提供 `latest` 指针，所以这里存的是固定直链。直链与校验和取自 AUR 的
+[linuxqq PKGBUILD](https://aur.archlinux.org/cgit/aur.git/plain/PKGBUILD?h=linuxqq)，
+那边跟的是官方 beta 通道，`sha512sums` 可以直接拿来核对。
 
-取哈希的办法：先放行一次未固定校验的构建，日志会打印实际值。
+换版本时同步改 `url`、`sha256`、`sha512` 三处。`sha256` 是构建时校验用的，
+`sha512` 只作溯源，`fetch-qq.sh` 不读它。
+
+取 sha256 的办法：先放行一次未固定校验的构建，日志会打印实际值。
 
 ```bash
 docker build -t penguinfx:probe \
