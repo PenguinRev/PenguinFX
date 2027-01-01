@@ -2,13 +2,14 @@
 #
 # PenguinFX 容器镜像。
 #
-# QQ 安装包在构建期按固定 URL 拉取（见 docker/qq-manifest.json），腾讯的二进制
-# 只出现在构建产物里。QQ_SHA256 默认必填，取哈希时用 QQ_ALLOW_UNPINNED=1 临时放行。
+# QQ 安装包在构建期按固定 URL 拉取，地址与校验和取自 docker/qq-manifest.json，
+# 按目标架构自动选择，腾讯的二进制只出现在构建产物里。
 #
 # 构建：
-#   docker build -t penguinfx:1.2.0 \
-#     --build-arg QQ_URL="$(jq -r .pinned.arch.amd64.url docker/qq-manifest.json)" \
-#     --build-arg QQ_SHA256="$(jq -r .pinned.arch.amd64.sha256 docker/qq-manifest.json)" .
+#   docker build -t penguinfx:<tag> .
+#
+# 换镜像源或临时取哈希时用 --build-arg QQ_URL= / QQ_SHA256= 覆盖，
+# QQ_ALLOW_UNPINNED=1 放行未固定校验和的下载。
 
 ARG RUST_IMAGE=rust:1-bookworm
 ARG RUNTIME_IMAGE=debian:bookworm-slim
@@ -23,17 +24,22 @@ RUN cargo build --release --workspace \
 
 # fetch
 FROM ${RUNTIME_IMAGE} AS fetch
-ARG QQ_URL
+ARG TARGETARCH
+ARG QQ_URL=""
 ARG QQ_SHA256=""
 ARG QQ_ALLOW_UNPINNED=0
 RUN apt-get update \
- && apt-get install -y --no-install-recommends ca-certificates curl \
+ && apt-get install -y --no-install-recommends ca-certificates curl jq \
  && rm -rf /var/lib/apt/lists/*
 COPY docker/fetch-qq.sh /usr/local/bin/fetch-qq
+COPY docker/qq-manifest.json /pkg/qq-manifest.json
 RUN chmod +x /usr/local/bin/fetch-qq
 WORKDIR /pkg
+# 没显式传参时按目标架构从清单里取，多架构构建不用逐个传。
 RUN --mount=type=cache,target=/var/cache/qq \
-    QQ_URL="$QQ_URL" QQ_SHA256="$QQ_SHA256" QQ_ALLOW_UNPINNED="$QQ_ALLOW_UNPINNED" \
+    QQ_URL="${QQ_URL:-$(jq -r --arg a "$TARGETARCH" '.pinned.arch[$a].url // empty' /pkg/qq-manifest.json)}" \
+    QQ_SHA256="${QQ_SHA256:-$(jq -r --arg a "$TARGETARCH" '.pinned.arch[$a].sha256 // empty' /pkg/qq-manifest.json)}" \
+    QQ_ALLOW_UNPINNED="$QQ_ALLOW_UNPINNED" \
     /usr/local/bin/fetch-qq
 
 # runtime

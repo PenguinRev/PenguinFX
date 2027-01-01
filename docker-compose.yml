@@ -1,3 +1,6 @@
+# 构建镜像用这份，配合 Dockerfile：仓库里从源码编译，发行包里直接复制已编译的二进制。
+# 拉取已发布镜像用 docker/docker-compose.pull.yml，发布包里那份已经填好镜像地址。
+# 两份的端口、权限与健康检查要保持一致。
 name: penguinfx
 
 services:
@@ -5,11 +8,11 @@ services:
     build:
       context: .
       args:
-        # 默认取 docker/qq-manifest.json 里 amd64 的固定版本；换架构或换镜像源时用 .env 覆盖。
-        QQ_URL: ${QQ_URL:-https://qqdl.gtimg.cn/qqfile/QQNTV2/9.9.38/release/1f13231a/QQ_3.2.36_261216_amd64_01.deb}
+        # 留空时按目标架构从 docker/qq-manifest.json 取；换镜像源时在 .env 里设 QQ_URL。
+        QQ_URL: ${QQ_URL:-}
         QQ_SHA256: ${QQ_SHA256:-}
         QQ_ALLOW_UNPINNED: ${QQ_ALLOW_UNPINNED:-0}
-    image: penguinfx:1.2.0
+    image: penguinfx:latest
     init: true
     restart: unless-stopped
 
