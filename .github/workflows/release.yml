@@ -177,7 +177,7 @@ jobs:
           cat docker-sha256.txt
       - uses: actions/upload-artifact@v7
         with:
-          name: docker-digest
+          name: penguinfx-docker-digest
           path: docker-sha256.txt
           if-no-files-found: error
 
