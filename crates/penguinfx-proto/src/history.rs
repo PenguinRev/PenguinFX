@@ -212,8 +212,8 @@ pub struct IncomingMessage {
 
 /// Read only the sender UIN from an OlPush `MsgPush` body.
 ///
-/// Unlike [`decode_incoming`] this does not require a text segment, so it can
-/// also classify pictures, stickers and other non-text pushes.
+/// This variant reads the sender UIN alone, so it also classifies pictures,
+/// stickers and other non-text pushes.
 pub fn decode_sender_uin(b: &[u8]) -> Option<u32> {
     let mut message: Option<&[u8]> = None;
     for_each_field(b, |f, w, _v, d| {
@@ -370,7 +370,8 @@ pub struct PushMessage {
 /// Decode one OlPush `MsgPush` body into [`PushMessage`].
 ///
 /// Field layout mirrors [`decode_incoming`]; the difference is that this keeps
-/// the segment array and the content head instead of collapsing to plain text.
+/// the segment array and the content head, where `decode_incoming` collapses
+/// to plain text.
 pub fn decode_push(b: &[u8]) -> Option<PushMessage> {
     let mut message: Option<&[u8]> = None;
     for_each_field(b, |f, w, _v, d| {

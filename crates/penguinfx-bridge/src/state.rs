@@ -102,9 +102,9 @@ pub(crate) fn remember_sent_inner(
 
 static MSG_SEQ: Mutex<Vec<(u32, u32, u32)>> = Mutex::new(Vec::new());
 
-/// Private messages carry a message id on the wire, but a recall notice only
-/// repeats that id, not the conversation sequence. Remember the mapping while
-/// the message itself is still in hand.
+/// Private messages carry a message id on the wire, while a recall notice
+/// repeats that id alone. Remember the mapping while the message itself is
+/// still in hand.
 pub(crate) fn remember_msg_seq(peer: u32, msg_id: u32, seq: u32) {
     if peer == 0 || msg_id == 0 || seq == 0 {
         return;

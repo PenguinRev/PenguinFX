@@ -65,7 +65,7 @@ fn print_banner() {
 fn main() {
     // Configuration first: `config.toml` with the environment as an explicit
     // override layer. A rejected configuration is fatal before any socket is
-    // opened, so a half-valid multi-instance setup never starts.
+    // opened, so a half-valid multi-instance setup stops at startup.
     let runtime = match config::load() {
         Ok(rt) => rt,
         Err(e) => {

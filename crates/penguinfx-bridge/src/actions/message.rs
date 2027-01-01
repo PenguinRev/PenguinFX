@@ -109,9 +109,9 @@ pub(crate) fn send_text(peer: u32, text: &str, group: bool) -> Option<i64> {
     send_elems(peer, vec![penguinfx_proto::elem_text(text)], group)
 }
 
-/// Milky segment array -> wire elements. Ok(None) means "not a segment array,
-/// fall back to plain text"; Err(kind) marks a segment type we cannot encode,
-/// so the caller fails loudly instead of shipping raw JSON.
+/// Milky segment array -> wire elements. Ok(None) means the body is plain
+/// text, so the caller falls back to text; Err(kind) marks a segment type we
+/// cannot encode, and the caller fails loudly with that kind.
 pub(crate) fn segments_elems(body: &str) -> Result<Option<Vec<Vec<u8>>>, String> {
     let value: serde_json::Value = match serde_json::from_str(body) {
         Ok(v) => v,

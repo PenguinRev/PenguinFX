@@ -1,9 +1,8 @@
 //! SnowLuma pipe client.
 //!
 //! Wire contract: 40-byte header, MAGIC "QHP1" (0x31504851), version 1.
-//! The client only depends on the payload's exported pipe behaviour, never on
-//! its internals, so a newer payload build can be dropped in without code
-//! changes here.
+//! The client depends on the payload's exported pipe behaviour alone, so a
+//! newer payload build drops in with no code changes here.
 //!
 //! Transport is platform-split: unix domain socket on Linux, named pipe
 //! `\\.\pipe\mojo.<pid>.<kind>` on Windows.

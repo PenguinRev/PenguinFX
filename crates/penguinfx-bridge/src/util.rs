@@ -16,7 +16,7 @@ pub(crate) fn msg_text(body: &str) -> Option<String> {
     match value.get("message")? {
         serde_json::Value::String(s) => Some(s.clone()),
         // Milky callers pass segments: [{"type":"text","data":{"text":"..."}}].
-        // Concatenate the text segments instead of shipping the raw JSON.
+        // Concatenate the text segments into one string.
         serde_json::Value::Array(items) => {
             let mut out = String::new();
             for item in items {

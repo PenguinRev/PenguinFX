@@ -97,8 +97,8 @@ pub fn is_self_sent(frame: &Frame) -> bool {
 
 /// Whether the bridge's own `#pfx` reply should stay silent for this packet.
 ///
-/// The reply answers once per account, not once per downstream, so it follows
-/// the default instance's policy rather than any single subscriber's.
+/// The reply answers once per account, so it follows the default instance's
+/// policy.
 pub fn should_ignore(frame: &Frame) -> bool {
     crate::config::default_ignore_self() && is_self_sent(frame)
 }
@@ -112,7 +112,7 @@ pub fn handle(frame: &Frame) {
         .map(|m| m.group_id)
         .unwrap_or(0);
 
-    // Never block the receive loop on a send round-trip.
+    // Keep the receive loop clear of the send round-trip.
     std::thread::spawn(move || {
         if group_id > 0 {
             let _ = crate::act_send_group(&body);

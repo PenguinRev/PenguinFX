@@ -75,8 +75,8 @@ pub fn status_json() -> String {
     .to_string()
 }
 
-/// Fire-and-forget startup path so the HTTP listener is never blocked by a
-/// slow injection.
+/// Fire-and-forget startup path, so a slow injection runs off the HTTP
+/// listener's thread.
 pub fn bootstrap_async() {
     thread::spawn(|| {
         if std::env::var("PFX_INJECT_ON_START").as_deref() == Ok("0") {
@@ -99,7 +99,7 @@ fn bootstrap() -> std::io::Result<()> {
         ));
     }
 
-    // Adopt an already-loaded payload instead of injecting twice.
+    // Adopt an already-loaded payload, so a second injection is skipped.
     if Mojo::connect(pid, "control").is_ok() {
         set_status(pid, true, "adopt", "");
         spawn_recv(pid);
@@ -217,8 +217,8 @@ fn read_environ(pid: u32, key: &str) -> Option<String> {
 fn spawn_login_reconcile(pid: u32) {
     thread::spawn(move || {
         // A quick login can finish long after we inject (the container starts
-        // QQ and the bridge at the same time), so keep probing instead of
-        // giving up after a few seconds. The login edge still wins if it fires.
+        // QQ and the bridge at the same time), so keep probing for a while.
+        // The login edge still wins if it fires.
         for attempt in 0..200 {
             thread::sleep(Duration::from_millis(if attempt == 0 { 800 } else { 3000 }));
 

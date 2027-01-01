@@ -3,7 +3,7 @@
 #
 # The bundle always carries the matching SnowLuma native pair
 # (`.node` + `.so` / `.dll`) from payload/<platform>/.
-# Tests and sources are never included.
+# The bundle carries binaries, scripts, payload and docs only.
 set -euo pipefail
 
 ROOT="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -135,9 +135,9 @@ for path in \
     grep -qx "$NAME/$path" "$STAGE/tar-list.txt" || die "incomplete package: missing $path"
 done
 
-# Never ship tests or sources.
+# Keep tests and sources out of the bundle.
 if grep -qE "^$NAME/(tests|src|crates)/" "$STAGE/tar-list.txt"; then
-    die "package must not contain tests or sources"
+    die "package contains tests or sources"
 fi
 
 if command -v sha256sum >/dev/null 2>&1; then

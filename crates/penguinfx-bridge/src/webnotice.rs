@@ -23,7 +23,7 @@ const REFERER_MANNOUNCE: &str = "https://web.qun.qq.com/mannounce/index.html?_wv
 const REFERER_DIGEST: &str = "https://qun.qq.com/mannounce/index.html?_wv=1031&_bid=148";
 const TIMEOUT: Duration = Duration::from_secs(20);
 
-/// One web-CGI action, with typed parameters instead of a JSON fragment.
+/// One web-CGI action, with typed parameters so callers pass fields directly.
 pub(crate) enum NoticeAction {
     Cookies {
         domain: String,

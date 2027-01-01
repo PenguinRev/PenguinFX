@@ -652,7 +652,8 @@ pub(crate) fn decode_member_card(bytes: &[u8]) -> String {
                             }
                         }
                         _ => {
-                            // Unknown wire type in a card part: not a RichGroupCard.
+                            // Unknown wire type in a card part: mark the card
+                            // as unrecognised.
                             ok = false;
                             break;
                         }

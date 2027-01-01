@@ -71,8 +71,8 @@ fn uin_or_zero(uid: &str) -> u64 {
 /// Fill the cache from the contact lists once the account is logged in.
 ///
 /// Push packets identify group actors by UID only, so without this the group
-/// events would carry `user_id = 0`. Runs once in the background; failures are
-/// not fatal, the events simply stay unresolved.
+/// events would carry `user_id = 0`. Runs once in the background; a failure
+/// leaves the events unresolved and the bridge keeps running.
 pub fn start_refresh() {
     std::thread::spawn(move || {
         for _ in 0..60 {
@@ -139,10 +139,10 @@ fn segments_of(raw: &str) -> Vec<Value> {
     out
 }
 
-/// The push packet does not carry the notification sequence the server uses
-/// for approvals; only the notification list does. Look the pending entry up
-/// so `accept_group_request` gets a usable value. Falls back to the packet
-/// sequence when the list has not caught up yet.
+/// The notification sequence the server uses for approvals lives in the
+/// notification list; the push packet carries the packet sequence. Look the
+/// pending entry up so `accept_group_request` gets a usable value, and fall
+/// back to the packet sequence while the list catches up.
 fn resolve_notification_seq(group_id: u32, kind: &str, initiator: u64) -> Option<u64> {
     for attempt in 0..3 {
         if attempt > 0 {
@@ -456,8 +456,8 @@ fn event_0x210(push: &proto::PushEvent, self_uin: u64, ts: u64, _seq: u64) -> Op
         proto::SUB_0X210_FRIEND_REQUEST => {
             let info = proto::decode_friend_request(&push.content);
             // A friend request can be pushed more than once; the extra copies
-            // carry no source UID and no comment. Drop those instead of
-            // emitting an empty event downstream.
+            // carry no source UID and no comment. Drop those, so downstream
+            // sees one event per request.
             if info.uid.is_empty() && info.message.is_empty() {
                 return None;
             }

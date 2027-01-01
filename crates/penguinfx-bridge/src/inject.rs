@@ -2,8 +2,8 @@
 //!
 //! The official `.node` addon is an N-API module: it can only be loaded by a
 //! Node runtime via `process.dlopen`, so the Rust side talks to a tiny Node
-//! helper (`scripts/node-injector/injector.mjs`) over JSON lines instead of
-//! reimplementing ptrace/PE loading.
+//! helper (`scripts/node-injector/injector.mjs`) over JSON lines, leaving
+//! ptrace/PE loading to the addon.
 //!
 //! The helper is the only place that knows about the addon's five N-API
 //! methods. Everything here depends on the JSON contract alone.

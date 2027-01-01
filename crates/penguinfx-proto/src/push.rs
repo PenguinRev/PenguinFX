@@ -1181,7 +1181,7 @@ pub fn decode_friend_recall(b: &[u8], by_self: bool) -> FriendRecallInfo {
     });
     // The recalled message's own head follows as field 2: field 5 is the
     // conversation sequence, field 6 the original timestamp. The content
-    // block only carries the recall notice, not the sequence.
+    // block carries the recall notice alone; the sequence sits in the head.
     for_each_field(head, |f, w, v, _d| match (f, w) {
         (5, 0) => out.seq = v as u32,
         (6, 0) => {
@@ -1451,7 +1451,7 @@ fn parse_group_mute(b: &[u8]) -> GroupMuteInfo {
 }
 
 /// Subtype 12 is parsed from the raw content; other layouts carry the 7-byte
-/// prefix, so try both instead of guessing.
+/// prefix, so try both layouts in order.
 pub fn decode_group_mute(content: &[u8]) -> GroupMuteInfo {
     let direct = parse_group_mute(content);
     if direct.group_id > 0 {

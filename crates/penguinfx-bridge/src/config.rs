@@ -6,7 +6,7 @@
 //!   built-in defaults  <  config.toml  <  environment
 //!
 //! An environment variable takes effect only when it is present. An absent
-//! variable never clears a configured value. Tokens are the one exception:
+//! variable leaves a configured value in place. Tokens are the one exception:
 //! an explicitly empty token is meaningful (it disables authentication), so
 //! tokens are read with `present` semantics rather than `non-empty` semantics.
 //!

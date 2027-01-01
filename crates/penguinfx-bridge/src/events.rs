@@ -1,7 +1,8 @@
 //! Event transports: SSE, WebSocket and Webhook.
 //!
-//! One QQ account feeds every downstream bot. The bridge never decides who
-//! answers, so delivery is a concurrent broadcast: every subscriber receives
+//! One QQ account feeds every downstream bot. The bridge leaves the choice of
+//! who answers to the caller, so delivery is a concurrent broadcast: every
+//! subscriber receives
 //! the identical event text, and only the subscription side — transport,
 //! queue depth, self-message policy — is per instance.
 //!
@@ -9,9 +10,9 @@
 //! No instance tag, no extra field: a downstream that validates the Milky
 //! shape strictly sees exactly what it saw before.
 //!
-//! Queues are bounded. A stalled consumer loses events instead of growing
-//! memory without limit; the loss is counted per instance and reported in the
-//! log, never injected into the payload.
+//! Queues are bounded. A stalled consumer loses events once its queue fills;
+//! the loss is counted per instance and reported in the log, and the payload
+//! keeps its shape.
 
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{self, Receiver, SyncSender, TrySendError};
@@ -239,9 +240,9 @@ fn deliver_balanced(shared: &Arc<str>, self_sent: bool) {
 /// Instances that can take this event right now, with their weights.
 ///
 /// "Can take it" means: a live subscriber or webhook worker exists, the
-/// instance does not suppress self-sent traffic, and its weight is positive.
-/// Routing to a bot that is not connected would just lose the event, so dead
-/// instances are not candidates.
+/// instance accepts self-sent traffic, and its weight is positive. A bot that
+/// is connected and able to take the event joins the rotation; dead instances
+/// stay out of it.
 fn candidates(self_sent: bool) -> Vec<(usize, f64)> {
     let mut live: Vec<usize> = Vec::new();
     if let Ok(subs) = SUBS.lock() {
@@ -456,7 +457,7 @@ fn spawn_monitor() {
             }
 
             // Delivered rate per instance. This is the number to tune weights
-            // against: it is measured, not assumed.
+            // against: it comes from measurement.
             let delivered = DELIVERED
                 .lock()
                 .map(|counts| counts.clone())
@@ -492,7 +493,7 @@ mod tests {
     use std::time::Duration;
 
     /// The subscriber registry and the round-robin state are process-wide, so
-    /// these tests must not interleave.
+    /// these tests run one at a time.
     static TEST_LOCK: Mutex<()> = Mutex::new(());
 
     fn reset_balance() {
@@ -550,7 +551,7 @@ mod tests {
         assert!(quiet_rx.recv_timeout(Duration::from_millis(50)).is_err());
 
         // Foreign packet: both receive, and both receive the same allocation,
-        // so a broadcast never copies the payload per subscriber.
+        // so a broadcast shares one allocation across subscribers.
         publish_packet(text, false);
         let a = quiet_rx.recv().unwrap();
         let b = eager_rx.recv().unwrap();
@@ -571,7 +572,7 @@ mod tests {
             publish_packet("{}", false);
         }
         // Queue depth is 4 from the installed runtime: the first four survive
-        // and the rest are dropped, never blocking the receive loop.
+        // and the rest are dropped, keeping the receive loop moving.
         let mut seen = 0;
         while rx.try_recv().is_ok() {
             seen += 1;
