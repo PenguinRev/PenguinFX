@@ -67,6 +67,9 @@ pub(crate) struct ServerCfg {
     pub(crate) event_queue: Option<usize>,
     pub(crate) ignore_self_message: Option<bool>,
     pub(crate) dispatch: Option<String>,
+    /// Strict mode: the compatibility manifest has to pass before the
+    /// bridge opens a socket.
+    pub(crate) require_manifest_pass: Option<bool>,
 }
 
 #[derive(Deserialize, Clone, Default)]
@@ -119,6 +122,7 @@ pub(crate) struct Runtime {
     pub(crate) event_queue: usize,
     pub(crate) dispatch: Dispatch,
     pub(crate) instances: Vec<Instance>,
+    pub(crate) require_manifest_pass: bool,
     pub(crate) source: String,
 }
 
@@ -142,6 +146,14 @@ pub(crate) fn dispatch() -> Dispatch {
         .get()
         .map(|rt| rt.dispatch)
         .unwrap_or(Dispatch::Broadcast)
+}
+
+/// Strict mode: refuse to start unless the compatibility manifest passes.
+pub(crate) fn require_manifest_pass() -> bool {
+    RUNTIME
+        .get()
+        .map(|rt| rt.require_manifest_pass)
+        .unwrap_or(false)
 }
 
 pub(crate) fn event_queue() -> usize {
@@ -315,6 +327,11 @@ fn resolve(
             .unwrap_or_default(),
     )?;
 
+    let require_manifest_pass = match env("PFX_REQUIRE_MANIFEST_PASS") {
+        Some(v) => parse_bool(&v, false),
+        None => file.server.require_manifest_pass.unwrap_or(false),
+    };
+
     let mut instances: Vec<Instance> = Vec::new();
     if file.instance.is_empty() {
         // Upgrade path: a deployment with no [[instance]] blocks keeps
@@ -451,6 +468,7 @@ fn resolve(
         event_queue,
         dispatch,
         instances,
+        require_manifest_pass,
         source: source.to_string(),
     })
 }
@@ -480,6 +498,33 @@ mod tests {
         assert!(rt.instances[0].token.is_empty());
         assert_eq!(rt.addr, DEFAULT_ADDR);
         assert_eq!(rt.event_queue, DEFAULT_QUEUE);
+    }
+
+    #[test]
+    fn require_manifest_pass_defaults_off_and_follows_file_and_env() {
+        let rt = resolve(FileCfg::default(), &no_env, "<test>").unwrap();
+        assert!(!rt.require_manifest_pass);
+
+        let file: FileCfg = toml::from_str("[server]\nrequire_manifest_pass = true\n").unwrap();
+        let rt = resolve(file, &no_env, "<test>").unwrap();
+        assert!(rt.require_manifest_pass);
+
+        let file: FileCfg = toml::from_str("[server]\nrequire_manifest_pass = true\n").unwrap();
+        let rt = resolve(
+            file,
+            &env_of(&[("PFX_REQUIRE_MANIFEST_PASS", "0")]),
+            "<test>",
+        )
+        .unwrap();
+        assert!(!rt.require_manifest_pass);
+
+        let rt = resolve(
+            FileCfg::default(),
+            &env_of(&[("PFX_REQUIRE_MANIFEST_PASS", "1")]),
+            "<test>",
+        )
+        .unwrap();
+        assert!(rt.require_manifest_pass);
     }
 
     #[test]

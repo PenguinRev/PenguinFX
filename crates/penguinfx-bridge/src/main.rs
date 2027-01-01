@@ -10,6 +10,7 @@ use std::time::Duration;
 mod actions;
 mod catalog;
 mod cmd;
+mod compat;
 mod config;
 mod events;
 mod http;
@@ -41,6 +42,17 @@ fn main() {
     };
     let addr = runtime.addr.clone();
     config::install(runtime);
+
+    // Strict mode: the compatibility manifest has to pass before the bridge
+    // opens a socket, so a deployment can pin itself to a known-good QQ build.
+    if config::require_manifest_pass() {
+        let verdict = compat::gate();
+        if !verdict.allow {
+            eprintln!("[bridge] {}", verdict.reason);
+            std::process::exit(3);
+        }
+        println!("[bridge] {}", verdict.reason);
+    }
 
     let listener = match TcpListener::bind(&addr) {
         Ok(l) => l,

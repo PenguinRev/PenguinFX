@@ -92,13 +92,30 @@ compose 里已经配好这几项，改动前先看清楚：
 | `init` | `true` | QQ 与 bridge 两个进程，信号要有人收 |
 | `start_period` | `180s` | 首次要等 QQ 起来再完成注入 |
 
-## 7. 数据与升级
+## 7. 版本闸门
+
+注入前会读 QQ 的 `resources/app/package.json`，再对照 `compat/qq.json`：
+
+- 命中 `knownBadVersions` → 拒绝注入，原因写进 `status.error`
+- 低于 `minVersion` → 拒绝
+- `allowUnknown` 为 false 且不在 `knownGoodVersions` → 拒绝
+
+清单在启动时先拉仓库的 raw 地址，超时 5 秒；取不到再读随包分发的本地副本。
+`PFX_COMPAT_URL` 换地址，`PFX_COMPAT_MANIFEST` 指向本地文件。任一通过即放行。
+镜像里带着 `compat/qq.json` 与 `compat/qq.schema.json` 作为兜底，
+格式见 [qq.schema.json](../compat/qq.schema.json)。
+
+把 `PFX_REQUIRE_MANIFEST_PASS` 设为 `1` 后进入严格模式：清单未通过就直接退出，
+不会带着未知版本把客户端注入坏。容器里建议打开这一项，版本跟着镜像走，
+清单跟着仓库走，两边都对得上才启动。
+
+## 8. 数据与升级
 
 - `qq-home` 卷存登录态，重建镜像后继续用
 - 升级 QQ：改 manifest 的 `version`、`build`、`url`、`sha256`，重建镜像
 - 升级 bridge：换镜像 tag，卷保持原样
 
-## 8. 常见问题
+## 9. 常见问题
 
 - **构建报 sha256 未固定**：按第 3 节取一次哈希回填
 - **下载 403**：出口被 CDN 拒了，把 manifest 里的 url 换成自建镜像地址

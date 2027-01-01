@@ -71,6 +71,7 @@ COPY --from=build \
 COPY payload ./payload
 COPY scripts ./scripts
 COPY configs ./configs
+COPY compat ./compat
 COPY docs ./docs
 COPY README.md LICENSE ./
 COPY docker/entrypoint.sh ./scripts/docker-entrypoint.sh

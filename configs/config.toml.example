@@ -52,6 +52,11 @@ ignore_self_message = true
 # Env: PFX_DISPATCH
 dispatch = "broadcast"
 
+# Strict compatibility gate. When true the bridge refuses to start unless the
+# QQ compatibility manifest passes — the local file or the remote copy,
+# whichever answers first. Env: PFX_REQUIRE_MANIFEST_PASS
+require_manifest_pass = false
+
 # --- Downstream bots -------------------------------------------------------
 #
 # No [[instance]] block at all means one implicit instance named "default"

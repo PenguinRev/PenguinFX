@@ -107,6 +107,17 @@ fn bootstrap() -> std::io::Result<()> {
         return Ok(());
     }
 
+    // Version gate: refuse injection for builds listed in knownBadVersions,
+    // before the payload touches the client.
+    let verdict = crate::compat::gate();
+    if !verdict.allow {
+        set_status(pid, false, "", &verdict.reason);
+        return Err(std::io::Error::other(verdict.reason));
+    }
+    if verdict.warn {
+        eprintln!("[bridge] {}", verdict.reason);
+    }
+
     let (addon, lib) = inject::payload_pair().ok_or_else(|| {
         std::io::Error::new(
             std::io::ErrorKind::NotFound,

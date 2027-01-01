@@ -80,7 +80,7 @@ NAME="penguinfx-$PLATFORM"
 STAGE=$(mktemp -d)
 trap 'rm -rf -- "$STAGE"' EXIT
 PKG="$STAGE/$NAME"
-mkdir -p "$PKG"/{dist,scripts/node-injector,payload/$PLATFORM,configs,docs}
+mkdir -p "$PKG"/{dist,scripts/node-injector,payload/$PLATFORM,configs,docs,compat}
 
 copy() { cp -f "$1" "$2"; }
 copy_x() { cp -f "$1" "$2"; chmod 755 "$2"; }
@@ -100,6 +100,8 @@ copy "$ROOT/payload/$PLATFORM/$STEM.$LIBEXT" "$PKG/payload/$PLATFORM/"
 copy "$ROOT/payload/manifest.json" "$PKG/payload/"
 copy "$ROOT/payload/README.md" "$PKG/payload/"
 copy "$ROOT/configs/bridge.env.example" "$PKG/configs/"
+copy "$ROOT/compat/qq.json" "$PKG/compat/"
+copy "$ROOT/compat/qq.schema.json" "$PKG/compat/"
 copy "$ROOT/docs/deploy.md" "$PKG/docs/"
 copy "$ROOT/docs/ability.md" "$PKG/docs/"
 copy "$ROOT/docs/docker.md" "$PKG/docs/"
@@ -123,6 +125,8 @@ for path in \
     "payload/$PLATFORM/$STEM.$LIBEXT" \
     payload/manifest.json \
     configs/bridge.env.example \
+    compat/qq.json \
+    compat/qq.schema.json \
     docs/deploy.md \
     docs/ability.md \
     docs/docker.md \

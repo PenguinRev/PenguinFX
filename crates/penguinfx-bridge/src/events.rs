@@ -508,6 +508,7 @@ mod tests {
             pins_file: String::new(),
             event_queue: 4,
             dispatch: Dispatch::Broadcast,
+            require_manifest_pass: false,
             instances: vec![
                 Instance {
                     id: "quiet".to_string(),

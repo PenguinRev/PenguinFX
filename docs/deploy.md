@@ -17,7 +17,7 @@ PenguinFX 支持 Linux x86_64 / aarch64 与 Windows x64。本文只讲怎么跑�
 - `dist/`：`penguinfx-bridge` 与两个调试工具
 - `scripts/`：启动脚本、容器守护脚本、注入助手
 - `payload/`：按平台的官方运行时文件
-- `configs/`、`docs/`、`README.md`、`LICENSE`
+- `configs/`、`docs/`、`compat/`、`README.md`、`LICENSE`
 
 运行时文件按平台成对提供，不要混用不同版本。
 
@@ -52,6 +52,7 @@ cp configs/bridge.env.example configs/bridge.env     # 覆盖层
 | `event_queue` | `PFX_EVENT_QUEUE` | 每个订阅者的队列深度，默认 1024 |
 | `ignore_self_message` | `IGNORE_SELF_MESSAGE` | 自消息事件策略，默认 `true` |
 | `dispatch` | `PFX_DISPATCH` | 分发模式：`broadcast`（默认）或 `balance` |
+| `require_manifest_pass` | `PFX_REQUIRE_MANIFEST_PASS` | 严格模式：兼容清单未通过则拒绝启动，默认 `false` |
 
 接入相关的环境变量仍直接读取：`QQ_PID`、`PFX_PAYLOAD_DIR`、`PFX_NODE_BIN`、`PFX_INJECTOR_JS`、`PFX_INJECT_ON_START`、`PFX_LOGIN_UIN`、`NO_PFX_FLAG`。
 

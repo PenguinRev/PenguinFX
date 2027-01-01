@@ -1,0 +1,19 @@
+{
+  "$schema": "./qq.schema.json",
+  "version": 1,
+  "updatedAt": "2027-01-01T00:00:00Z",
+  "policy": {
+    "allowUnknown": true,
+    "warnUnknown": true
+  },
+  "knownGoodVersions": [],
+  "knownBadVersions": [],
+  "minVersion": null,
+  "notes": [
+    "字段格式参考 SnowLuma 原仓库的 compat 清单，本文件由 PenguinFX 自行维护",
+    "policy.allowUnknown = true: 未列在 knownBadVersions 中的版本一律放行",
+    "knownBadVersions: 列在这里的版本，bridge 会拒绝注入并给出 reason",
+    "minVersion: 设为版本号字符串则更早的版本会被拒",
+    "条目可带 build 字段，只对具体 build 生效，例如 {\"version\":\"3.2.36\",\"build\":\"54395\"}"
+  ]
+}
