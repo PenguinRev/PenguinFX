@@ -1,0 +1,95 @@
+name: compat intake
+
+on:
+  issues:
+    types: [opened, edited]
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: compat-intake
+  cancel-in-progress: false
+
+jobs:
+  intake:
+    if: |
+      github.actor != 'github-actions[bot]' &&
+      (contains(github.event.issue.labels.*.name, 'compat') ||
+       startsWith(github.event.issue.title, '[compat]'))
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Plan
+        id: plan
+        env:
+          ISSUE_BODY: ${{ github.event.issue.body }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: python3 .github/scripts/compat_intake.py plan
+
+      - name: Comment outcome
+        if: steps.plan.outputs.ok != 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          LABEL: ${{ steps.plan.outputs.label }}
+        run: |
+          gh issue comment "$ISSUE_NUMBER" --body "$(jq -r .comment plan.json)"
+          if [ -n "$LABEL" ]; then
+            gh label create "$LABEL" --color ededed --force
+            gh issue edit "$ISSUE_NUMBER" --add-label "$LABEL"
+          fi
+
+      - name: Apply
+        if: steps.plan.outputs.ok == 'true'
+        run: python3 .github/scripts/compat_intake.py apply
+
+      - name: Validate manifest
+        if: steps.plan.outputs.ok == 'true'
+        run: |
+          python3 -m pip install --quiet jsonschema
+          python3 .github/scripts/compat_intake.py validate
+
+      - name: Push branch
+        if: steps.plan.outputs.ok == 'true'
+        env:
+          AUTHOR: ${{ github.event.issue.user.login }}
+          AUTHOR_ID: ${{ github.event.issue.user.id }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          branch="compat/issue-$ISSUE_NUMBER"
+          email="$AUTHOR_ID+$AUTHOR@users.noreply.github.com"
+          git config user.name "$AUTHOR"
+          git config user.email "$email"
+          git add compat/qq.json
+          git commit --quiet --author="$AUTHOR <$email>" -m "$(jq -r .message plan.json)"
+          git push --quiet --force origin "HEAD:refs/heads/$branch"
+
+      - name: Open pull request
+        if: steps.plan.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+        run: |
+          branch="compat/issue-$ISSUE_NUMBER"
+          gh label list --limit 100 --json name --jq '.[].name' | grep -qx compat \
+            || gh label create compat --color 0e8a16
+          if gh pr list --head "$branch" --state open --json number --jq '.[].number' | grep -q .; then
+            gh pr edit "$branch" \
+              --title "$(jq -r .title plan.json)" \
+              --body "$(jq -r .pr_body plan.json)"
+          else
+            gh pr create --base main --head "$branch" \
+              --title "$(jq -r .title plan.json)" \
+              --body "$(jq -r .pr_body plan.json)" \
+              --label compat
+          fi

@@ -54,6 +54,8 @@ cp configs/bridge.env.example configs/bridge.env     # 覆盖层
 | `dispatch` | `PFX_DISPATCH` | 分发模式：`broadcast`（默认）或 `balance` |
 | `require_manifest_pass` | `PFX_REQUIRE_MANIFEST_PASS` | 严格模式：兼容清单未通过则拒绝启动，默认 `false` |
 
+兼容清单的字段与提交流程见 [兼容清单](./compat.md)。
+
 接入相关的环境变量仍直接读取：`QQ_PID`、`PFX_PAYLOAD_DIR`、`PFX_NODE_BIN`、`PFX_INJECTOR_JS`、`PFX_INJECT_ON_START`、`PFX_LOGIN_UIN`、`NO_PFX_FLAG`。
 
 ### 3.1 多个下游 bot

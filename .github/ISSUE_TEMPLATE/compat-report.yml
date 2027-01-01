@@ -1,0 +1,57 @@
+name: QQ 版本兼容性报告
+description: 报告某个 QQ 构建能否正常注入，勾选确认后自动校验并生成 PR
+title: "[compat] "
+labels: ["compat"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        填完下面的字段后，勾选最后的确认框，工作流会校验格式并开一个 PR。
+        校验不通过会在这里回一条说明，改完再勾一次即可。
+
+        版本支持两种写法：
+
+        - 完整：`3.2.36-54395`（SemVer-BuildVer）
+        - 仅构建号：`54395`
+  - type: dropdown
+    id: platform
+    attributes:
+      label: 平台
+      description: Linux 与 Windows 的构建号是两条线，同一个数字在两边含义不同
+      options:
+        - Linux
+        - Windows
+    validations:
+      required: true
+  - type: dropdown
+    id: verdict
+    attributes:
+      label: 结论
+      options:
+        - 可正常注入
+        - 会导致注入失败
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: 版本
+      description: "`3.2.36-54395` 或 `54395`"
+      placeholder: "3.2.36-54395"
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 依据
+      description: 怎么验证的。结论为「会导致注入失败」时，这段会作为拒绝原因写进清单
+      placeholder: |
+        启动后 #pfx status 显示 ...
+    validations:
+      required: true
+  - type: checkboxes
+    id: confirm
+    attributes:
+      label: 确认
+      options:
+        - label: 以上信息准确，勾选后自动校验并生成 PR

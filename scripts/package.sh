@@ -105,6 +105,7 @@ copy "$ROOT/compat/qq.schema.json" "$PKG/compat/"
 copy "$ROOT/docs/deploy.md" "$PKG/docs/"
 copy "$ROOT/docs/ability.md" "$PKG/docs/"
 copy "$ROOT/docs/docker.md" "$PKG/docs/"
+copy "$ROOT/docs/compat.md" "$PKG/docs/"
 copy "$ROOT/README.md" "$PKG/"
 copy "$ROOT/LICENSE" "$PKG/"
 
@@ -130,6 +131,7 @@ for path in \
     docs/deploy.md \
     docs/ability.md \
     docs/docker.md \
+    docs/compat.md \
     README.md \
     LICENSE; do
     grep -qx "$NAME/$path" "$STAGE/tar-list.txt" || die "incomplete package: missing $path"
