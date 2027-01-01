@@ -3,6 +3,7 @@
 pub(crate) const ACTIONS: &[(&str, &str, bool)] = &[
     ("get_login_info", "system", true),
     ("get_impl_info", "system", true),
+    ("debug_mojo", "system", true),
     ("get_user_profile", "system", true),
     ("get_friend_list", "system", true),
     ("get_friend_info", "system", true),
@@ -58,8 +59,6 @@ pub(crate) const ACTIONS: &[(&str, &str, bool)] = &[
     ("upload_group_file", "file", true),
     ("get_private_file_download_url", "file", true),
     ("get_group_file_download_url", "file", true),
-    ("get_group_file_count", "file", true),
-    ("get_group_file_space", "file", true),
     ("get_group_files", "file", true),
     ("move_group_file", "file", true),
     ("rename_group_file", "file", true),

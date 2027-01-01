@@ -370,22 +370,24 @@ fn pb_str(b: &[u8], field: u32) -> Option<String> {
 
 /// Split a decoded resource id into the FileId fields that decide which rich
 /// media download service QQ expects: store(3), app(4), ttl(10).
-pub fn decode_file_id(b: &[u8]) -> (u32, u32, u32) {
+pub fn decode_file_id(b: &[u8]) -> (u32, u32, u32, u32) {
     let mut store = 0;
     let mut app = 0;
     let mut ttl = 0;
+    let mut upload = 0;
     for (f, w, v, _d) in fields(b) {
         if w != 0 {
             continue;
         }
         match f {
-            3 => store = v as u32,
             4 => app = v as u32,
+            5 => upload = (v / 1_000_000) as u32,
             10 => ttl = v as u32,
             _ => {}
         }
     }
-    (store, app, ttl)
+    let _ = &mut store;
+    (store, app, ttl, upload)
 }
 
 /// NTV2 rich media download request: the OIDB command, request/business type
@@ -394,6 +396,7 @@ pub fn encode_rich_media_download(
     app_id: u32,
     store_id: u32,
     ttl: u32,
+    upload_time: u32,
     resource: &str,
     group_uin: Option<u32>,
     target_uid: &str,
@@ -416,10 +419,11 @@ pub fn encode_rich_media_download(
     let mut node = Vec::new();
     string(2, resource, &mut node);
     uint32(3, store_id, &mut node);
-    uint32(5, ttl, &mut node);
-    if sub_type != 0 {
-        uint32(6, sub_type, &mut node);
+    if upload_time != 0 {
+        uint32(4, upload_time, &mut node);
     }
+    uint32(5, ttl, &mut node);
+    uint32(6, sub_type, &mut node);
     let mut download = Vec::new();
     bytes(1, &node, &mut download);
 
@@ -474,4 +478,136 @@ pub fn decode_rich_media_download(b: &[u8]) -> Option<String> {
         return None;
     }
     Some(format!("https://{}{}{}", domain, path, rkey))
+}
+
+/// One node of a merged forward, as QQ's long-message service expects it.
+pub fn encode_forward_node(
+    sender_uid: &str,
+    sender_name: &str,
+    group: Option<u32>,
+    peer_uid: &str,
+    elems: &[Vec<u8>],
+    seq: u32,
+    now: u32,
+) -> Vec<u8> {
+    let mut routing = Vec::new();
+    if !sender_uid.is_empty() {
+        string(2, sender_uid, &mut routing);
+    }
+    if let Some(gid) = group {
+        let mut g = Vec::new();
+        uint32(1, gid, &mut g);
+        string(4, sender_name, &mut g);
+        uint32(5, 2, &mut g);
+        bytes(8, &g, &mut routing);
+    } else {
+        if !peer_uid.is_empty() {
+            string(6, peer_uid, &mut routing);
+        }
+        let mut c = Vec::new();
+        string(6, sender_name, &mut c);
+        bytes(7, &c, &mut routing);
+    }
+
+    let mut head = Vec::new();
+    uint32(1, if group.is_some() { 82 } else { 166 }, &mut head);
+    uint32(4, seq.wrapping_mul(2654435761) & 0x7fff_ffff, &mut head);
+    uint32(5, seq, &mut head);
+    uint32(6, now, &mut head);
+    uint32(7, 1, &mut head);
+    uint32(11, seq, &mut head);
+    let msg_uid = 1_000_000_000_000u64 + (seq as u64 % 9_000_000_000_000);
+    uint32(12, msg_uid as u32, &mut head);
+    if !sender_uid.is_empty() {
+        bytes(15, &[], &mut head);
+    }
+
+    let mut rich = Vec::new();
+    for e in elems {
+        bytes(2, e, &mut rich);
+    }
+    let mut body = Vec::new();
+    bytes(1, &rich, &mut body);
+
+    let mut msg = Vec::new();
+    bytes(1, &routing, &mut msg);
+    bytes(2, &head, &mut msg);
+    bytes(3, &body, &mut msg);
+    msg
+}
+
+/// PbMultiMsgTransmit with a single `MultiMsg` bundle holding every node.
+pub fn encode_multimsg_payload(nodes: &[Vec<u8>]) -> Vec<u8> {
+    let mut new = Vec::new();
+    for node in nodes {
+        bytes(1, node, &mut new);
+    }
+    let mut item = Vec::new();
+    string(1, "MultiMsg", &mut item);
+    bytes(2, &new, &mut item);
+    let mut transmit = Vec::new();
+    bytes(2, &item, &mut transmit);
+    transmit
+}
+
+pub fn gzip_bytes(data: &[u8]) -> Vec<u8> {
+    use std::io::Write;
+    let mut enc = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+    if enc.write_all(data).is_ok() {
+        if let Ok(out) = enc.finish() {
+            return out;
+        }
+    }
+    Vec::new()
+}
+
+/// SsoSendLongMsg request: group forwards use msgType 3, private ones 1.
+pub fn encode_long_msg_send(group: Option<u32>, peer_uid: &str, payload: &[u8]) -> Vec<u8> {
+    let mut peer = Vec::new();
+    string(2, peer_uid, &mut peer);
+
+    let mut send = Vec::new();
+    uint32(1, if group.is_some() { 3 } else { 1 }, &mut send);
+    bytes(2, &peer, &mut send);
+    if let Some(gid) = group {
+        uint32(3, gid, &mut send);
+    }
+    bytes(4, payload, &mut send);
+
+    let mut attr = Vec::new();
+    uint32(1, 4, &mut attr);
+    uint32(2, 1, &mut attr);
+    uint32(3, 6, &mut attr);
+
+    let mut req = Vec::new();
+    bytes(2, &send, &mut req);
+    bytes(15, &attr, &mut req);
+    req
+}
+
+pub fn decode_long_msg_res_id(b: &[u8]) -> Option<String> {
+    let send = pb_bytes(b, 2)?;
+    let res = pb_str(&send, 3)?;
+    if res.is_empty() {
+        None
+    } else {
+        Some(res)
+    }
+}
+
+/// lightAppElem carrying a forward card: 0x01 marker + raw deflate.
+pub fn elem_light_app(json: &str) -> Vec<u8> {
+    use std::io::Write;
+    let mut data = vec![0x01u8];
+    let mut enc = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::default());
+    if enc.write_all(json.as_bytes()).is_ok() {
+        if let Ok(out) = enc.finish() {
+            data.extend_from_slice(&out);
+        }
+    }
+    let mut la = Vec::new();
+    bytes(1, &data, &mut la);
+    let mut elem = Vec::new();
+    bytes(51, &la, &mut elem);
+    elem
 }

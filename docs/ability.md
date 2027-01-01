@@ -181,7 +181,9 @@
 
 xml 为有限支持：serviceId 非 35 且带 m_resid 的按合并转发处理，其余按 {service_id, xml_payload} 原样透传，不做二次解析。缺真实样本回归——QQ NT 现在多把卡片放在 light_app（com.tencent.structmsg）里，richMsg XML 在常规聊天中已很少出现；自造 richMsg 发送会被服务端拒收（result 46）。
 
-出站段只支持 text、face、mention、mention_all、reply；image、record、video、forward、light_app、market_face、xml 一律返回 1501。
+出站段支持 text、face、mention、mention_all、reply、forward；image、record、video、light_app、market_face、xml 返回 1501。
+
+forward 走 PbMultiMsgTransmit + SsoSendLongMsg 拿 resId，再以 com.tencent.multimsg 卡片发出，payload 是 0x01 加 zlib 压缩。节点 sender 是本账号时，会先在自己私聊里落一条同样的消息，再拼进节点，否则客户端不认。
 
 ## 已知边界
 

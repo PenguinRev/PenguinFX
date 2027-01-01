@@ -132,6 +132,25 @@ pub(crate) fn handle_api(stream: &mut TcpStream, action: &str, body: &str, auth_
         }
         return;
     }
+    if action == "debug_mojo" {
+        let parsed: Value = serde_json::from_str(&body).unwrap_or(Value::Null);
+        let cmd = parsed.get("cmd").and_then(|v| v.as_str()).unwrap_or("");
+        let hex_body = parsed.get("hex").and_then(|v| v.as_str()).unwrap_or("");
+        let bytes = hex::decode(hex_body).unwrap_or_default();
+        let pid: u32 = crate::util::qq_pid().parse().unwrap_or(0);
+        match crate::util::raw_send(pid, cmd, &bytes) {
+            Some(r) => ok(
+                stream,
+                json!({
+                    "len": r.len(),
+                    "hex": hex::encode(&r),
+                    "text": String::from_utf8_lossy(&r).to_string(),
+                }),
+            ),
+            None => error(stream, "200 OK", 1501, "no reply"),
+        }
+        return;
+    }
     if action == "send_group_message" {
         match act_send_group(&body) {
             Some(data) => ok(stream, data),
@@ -535,20 +554,6 @@ pub(crate) fn handle_api(stream: &mut TcpStream, action: &str, body: &str, auth_
             ok_null(stream);
         } else {
             fail(stream, "mark read failed");
-        }
-        return;
-    }
-    if action == "get_group_file_count" {
-        match act_group_file_count(&body) {
-            Some(data) => ok(stream, data),
-            None => error(stream, "200 OK", 1501, "group file count unavailable"),
-        }
-        return;
-    }
-    if action == "get_group_file_space" {
-        match act_group_file_space(&body) {
-            Some(data) => ok(stream, data),
-            None => error(stream, "200 OK", 1501, "group file space unavailable"),
         }
         return;
     }

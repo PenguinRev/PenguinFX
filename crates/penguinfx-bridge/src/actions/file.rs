@@ -66,36 +66,6 @@ pub(crate) fn act_create_folder(body: &str) -> bool {
     )
 }
 
-pub(crate) fn act_group_file_count(body: &str) -> Option<Value> {
-    let gid: u32 = extract(body, "group_id")?.trim_matches('"').parse().ok()?;
-    let pid: u32 = qq_pid().parse().ok()?;
-    let env = oidb_env(
-        pid,
-        "OidbSvcTrpcTcp.0x6d8_2",
-        &penguinfx_proto::encode_group_file_count(gid),
-    )?;
-    if env.error_code != 0 {
-        return None;
-    }
-    let (count, max) = penguinfx_proto::decode_group_file_count(&env.body)?;
-    Some(json!({ "file_count": count, "max_file_count": max }))
-}
-
-pub(crate) fn act_group_file_space(body: &str) -> Option<Value> {
-    let gid: u32 = extract(body, "group_id")?.trim_matches('"').parse().ok()?;
-    let pid: u32 = qq_pid().parse().ok()?;
-    let env = oidb_env(
-        pid,
-        "OidbSvcTrpcTcp.0x6d8_3",
-        &penguinfx_proto::encode_group_file_space(gid),
-    )?;
-    if env.error_code != 0 {
-        return None;
-    }
-    let (used, total) = penguinfx_proto::decode_group_file_space(&env.body)?;
-    Some(json!({ "used_space": used, "total_space": total }))
-}
-
 pub(crate) fn act_group_file_url(body: &str) -> Option<Value> {
     let gid: u32 = extract(body, "group_id")?.trim_matches('"').parse().ok()?;
     let file_id = extract(body, "file_id")?.trim_matches('"').to_string();

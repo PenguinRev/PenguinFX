@@ -322,9 +322,17 @@ pub(crate) fn rich_media_url(
     resource: &str,
 ) -> Option<String> {
     let bytes = b64url_decode(resource)?;
-    let (store, app, ttl) = penguinfx_proto::decode_file_id(&bytes);
-    let (service, request) =
-        penguinfx_proto::encode_rich_media_download(app, store, ttl, resource, group, peer_uid)?;
+    let (store, app, ttl, upload_time) = penguinfx_proto::decode_file_id(&bytes);
+    let store = if store == 0 { 1 } else { store };
+    let (service, request) = penguinfx_proto::encode_rich_media_download(
+        app,
+        store,
+        ttl,
+        upload_time,
+        resource,
+        group,
+        peer_uid,
+    )?;
     let env = oidb_env(pid, &service, &request)?;
     if env.error_code != 0 {
         return None;

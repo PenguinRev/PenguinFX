@@ -344,6 +344,19 @@ mod segments {
     }
 
     #[test]
+    fn forward_card_elem_roundtrip() {
+        let json = "{\"app\":\"com.tencent.multimsg\",\"meta\":{\"detail\":{\"resid\":\"R1\",\"source\":\"T\",\"summary\":\"S\",\"news\":[{\"text\":\"a\"}]}}}";
+        let elem = elem_light_app(json);
+        let mut body = Vec::new();
+        bytes(2, &elem, &mut body);
+        let segs: serde_json::Value = serde_json::from_str(&segments_json(&body)).unwrap();
+        assert_eq!(segs[0]["type"], "forward");
+        assert_eq!(segs[0]["data"]["forward_id"], "R1");
+        assert_eq!(segs[0]["data"]["title"], "T");
+        assert_eq!(segs[0]["data"]["summary"], "S");
+    }
+
+    #[test]
     fn forward_xml_fills_title_preview_summary() {
         let xml = "<msg serviceID=\"35\" m_resid=\"abc\"><item><title>A: 1</title><title>A: 2</title><summary>查看2条转发消息</summary></item></msg>";
         let elem = rich_msg_elem(xml, 35);

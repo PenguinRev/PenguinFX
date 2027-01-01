@@ -698,13 +698,18 @@ fn decode_trans_elem(trans: &[u8], out: &mut Vec<serde_json::Value>) {
     let mut file_name = String::new();
     let mut file_size = 0u64;
     let mut file_id = String::new();
+    let mut file_hash = String::new();
     for (f, w, v, d) in fields(&info) {
         match (f, w) {
             (2, 2) => file_id = String::from_utf8_lossy(&d).to_string(),
             (3, 0) => file_size = v,
             (4, 2) => file_name = String::from_utf8_lossy(&d).to_string(),
+            (57, 2) => file_hash = String::from_utf8_lossy(&d).to_string(),
             _ => {}
         }
+    }
+    if file_hash.is_empty() {
+        file_hash = f_str(extra, 57).unwrap_or_default();
     }
     if file_name.is_empty() {
         return;
@@ -713,7 +718,7 @@ fn decode_trans_elem(trans: &[u8], out: &mut Vec<serde_json::Value>) {
         "type": "file",
         "data": {
             "file_id": file_id, "file_name": file_name,
-            "file_size": file_size, "file_hash": ""
+            "file_size": file_size, "file_hash": file_hash
         }
     }));
 }
