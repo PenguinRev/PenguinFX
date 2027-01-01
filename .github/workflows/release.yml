@@ -134,7 +134,7 @@ jobs:
           printf '%s %s\n' '${{ matrix.platform }}' '${{ steps.build.outputs.digest }}' > "digests/${{ matrix.arch }}.txt"
       - uses: actions/upload-artifact@v7
         with:
-          name: digest-${{ matrix.arch }}
+          name: penguinfx-digest-${{ matrix.arch }}
           path: digests/
           if-no-files-found: error
 
@@ -145,7 +145,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v7
         with:
-          pattern: digest-*
+          pattern: penguinfx-digest-*
           path: digests
           merge-multiple: true
       - uses: docker/setup-buildx-action@v3
@@ -185,8 +185,11 @@ jobs:
     needs: [linux-x64, linux-arm64, windows-x64, docker-deploy, image-manifest]
     runs-on: ubuntu-latest
     steps:
+      # 只取本工作流产出的包；docker/build-push-action 会额外上传
+      # *.dockerbuild 构建记录，那个不是 zip，一起下载会解压失败。
       - uses: actions/download-artifact@v7
         with:
+          pattern: penguinfx-*
           path: assets
           merge-multiple: true
       - name: List assets
