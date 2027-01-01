@@ -64,6 +64,20 @@ jobs:
             penguinfx-win32-x64.tar.gz.sha256
           if-no-files-found: error
 
+  docker-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Package
+        run: ./scripts/package.sh --docker --tag "$GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: penguinfx-docker-deploy
+          path: |
+            docker-deploy.tar.gz
+            docker-deploy.tar.gz.sha256
+          if-no-files-found: error
+
   image:
     needs: [linux-x64, linux-arm64, windows-x64]
     if: startsWith(github.ref, 'refs/tags/')
@@ -168,7 +182,7 @@ jobs:
           if-no-files-found: error
 
   publish:
-    needs: [linux-x64, linux-arm64, windows-x64, image-manifest]
+    needs: [linux-x64, linux-arm64, windows-x64, docker-deploy, image-manifest]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v7

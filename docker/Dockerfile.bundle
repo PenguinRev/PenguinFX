@@ -1,0 +1,75 @@
+# syntax=docker/dockerfile:1.7
+#
+# 从发行包构建镜像：直接用包里已编译好的二进制，不重新编译。
+# 由 scripts/package.sh 复制成发行包里的 Dockerfile。
+#
+# runtime 段与仓库根目录的 Dockerfile 保持一致，改一处要同步另一处。
+#
+# 构建（在解压后的包目录里）：
+#   docker compose build
+
+ARG RUNTIME_IMAGE=debian:bookworm-slim
+
+# fetch
+FROM ${RUNTIME_IMAGE} AS fetch
+ARG TARGETARCH
+ARG QQ_URL=""
+ARG QQ_SHA256=""
+ARG QQ_ALLOW_UNPINNED=0
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends ca-certificates curl jq \
+ && rm -rf /var/lib/apt/lists/*
+COPY docker/fetch-qq.sh /usr/local/bin/fetch-qq
+COPY docker/qq-manifest.json /pkg/qq-manifest.json
+RUN chmod +x /usr/local/bin/fetch-qq
+WORKDIR /pkg
+# 没显式传参时按目标架构从清单里取，多架构构建不用逐个传。
+RUN --mount=type=cache,target=/var/cache/qq \
+    QQ_URL="${QQ_URL:-$(jq -r --arg a "$TARGETARCH" '.pinned.arch[$a].url // empty' /pkg/qq-manifest.json)}" \
+    QQ_SHA256="${QQ_SHA256:-$(jq -r --arg a "$TARGETARCH" '.pinned.arch[$a].sha256 // empty' /pkg/qq-manifest.json)}" \
+    QQ_ALLOW_UNPINNED="$QQ_ALLOW_UNPINNED" \
+    /usr/local/bin/fetch-qq
+
+# runtime
+FROM ${RUNTIME_IMAGE}
+ENV DEBIAN_FRONTEND=noninteractive \
+    DISPLAY=:99 \
+    LANG=C.UTF-8 \
+    PFX_BRIDGE_BIN=/app/pfx/dist/penguinfx-bridge \
+    PFX_PAYLOAD_DIR=/app/pfx/payload \
+    PFX_INJECTOR_JS=/app/pfx/scripts/node-injector/injector.mjs \
+    PFX_NODE_BIN=/usr/bin/node \
+    SNOWLUMA_HOOK_RUNTIME_DIR=/app/hook
+
+# xvfb/x11vnc 供首次扫码，dbus 是 Electron 的硬依赖，nodejs 是注入器宿主。
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        xvfb x11vnc x11-utils dbus dbus-x11 nodejs \
+        libnss3 libgbm1 libasound2 libxss1 libxtst6 libxdamage1 libxrandr2 \
+        libxkbcommon0 libatk1.0-0 libatk-bridge2.0-0 libcups2 libdrm2 libgtk-3-0 \
+        fonts-noto-cjk fontconfig procps ca-certificates curl tini \
+ && rm -rf /var/lib/apt/lists/*
+
+COPY --from=fetch /pkg/qq.deb /tmp/qq.deb
+RUN apt-get install -y /tmp/qq.deb \
+ && rm -f /tmp/qq.deb \
+ && test -x /opt/QQ/qq
+
+RUN useradd -m -u 1000 -s /bin/bash qq
+
+WORKDIR /app/pfx
+COPY dist ./dist
+COPY payload ./payload
+COPY scripts ./scripts
+COPY configs ./configs
+COPY compat ./compat
+COPY docs ./docs
+COPY README.md LICENSE ./
+COPY docker/entrypoint.sh ./scripts/docker-entrypoint.sh
+RUN chmod +x ./dist/* ./scripts/*.sh \
+ && mkdir -p /app/hook \
+ && chown -R qq:qq /app/pfx /app/hook
+
+# QQ 与 bridge 必须同用户，注入才有权限。
+USER qq
+EXPOSE 8080 5900
+ENTRYPOINT ["/usr/bin/tini", "--", "/app/pfx/scripts/docker-entrypoint.sh"]

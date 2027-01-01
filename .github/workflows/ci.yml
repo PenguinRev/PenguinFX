@@ -25,6 +25,8 @@ jobs:
       - run: cargo test --workspace
       - name: Package (native payload included)
         run: ./scripts/package.sh --platform linux-x64 --bin-dir target/release
+      - name: Package (docker bundle)
+        run: ./scripts/package.sh --docker --tag v0.0.0-ci
       - uses: actions/upload-artifact@v7
         with:
           name: penguinfx-linux-x64

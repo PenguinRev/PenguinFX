@@ -1,0 +1,47 @@
+name: penguinfx
+
+# 拉取已发布镜像时用的编排文件，由 scripts/package.sh 填入镜像地址。
+# 从源码构建镜像用仓库根目录的 docker-compose.yml，两份的端口、权限与
+# 健康检查要保持一致。
+services:
+  penguinfx:
+    image: __IMAGE__
+    init: true
+    restart: unless-stopped
+
+    # 注入要往目标进程里写内存，默认 seccomp 会拦下来。
+    cap_add:
+      - SYS_PTRACE
+    security_opt:
+      - seccomp=unconfined
+
+    # Electron 需要更大的 /dev/shm，默认 64MB 会崩，这里给 1GB。
+    shm_size: "1gb"
+
+    ports:
+      # bridge 只在本机暴露；VNC 也只在 127.0.0.1，扫码时用 SSH 隧道或本机客户端连。
+      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:5900:5900"
+
+    environment:
+      BRIDGE_ADDR: 0.0.0.0:8080
+      BRIDGE_TOKEN: ${BRIDGE_TOKEN:?请在 .env 里设置 BRIDGE_TOKEN}
+      # 登录态持久化之后设为 0，关掉 VNC。
+      PFX_VNC: ${PFX_VNC:-1}
+      XVFB_GEOMETRY: ${XVFB_GEOMETRY:-1280x800x24}
+
+    volumes:
+      # 整个 home 都挂出来：QQ 的登录态目录随版本变过，挂 home 比猜路径稳。
+      - qq-home:/home/qq
+      - ./configs:/app/pfx/configs:ro
+
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      # 首次启动要等 QQ 起来并完成注入，给足时间。
+      start_period: 180s
+
+volumes:
+  qq-home:

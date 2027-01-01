@@ -61,8 +61,13 @@ docker build -t penguinfx:probe \
 发版时 CI 会把镜像推到 `ghcr.io/penguinrev/penguinfx`，tag 与 release tag 一致（带 `v` 前缀）：
 
 ```bash
-docker pull ghcr.io/penguinrev/penguinfx:v1.2.0
+docker pull ghcr.io/penguinrev/penguinfx:<tag>
 ```
+
+> [!TIP]
+> compose 里的 `penguinfx:latest` 是本地构建的标签，不代表「永远最新」。
+> ghcr 上只推版本 tag，没有 `latest`；镜像里的 QQ 是构建时固定的那个 build，
+> `docker compose pull` 不会替你换版本。
 
 镜像哈希随 release 附件发布，文件名 `docker-sha256.txt`，含多架构 manifest 与
 各平台 digest，可以按 digest 固定：
@@ -74,12 +79,27 @@ docker pull ghcr.io/penguinrev/penguinfx@sha256:<manifest digest>
 自己构建：
 
 ```bash
-docker build -t penguinfx:1.2.0 \
-  --build-arg QQ_URL="$(jq -r .pinned.arch.amd64.url docker/qq-manifest.json)" \
-  --build-arg QQ_SHA256="$(jq -r .pinned.arch.amd64.sha256 docker/qq-manifest.json)" .
+docker build -t penguinfx:<tag> .
 ```
 
-arm64 换 `.pinned.arch.arm64` 的两个字段，并加 `--platform linux/arm64`。
+QQ 包的地址与校验和按目标架构从 `docker/qq-manifest.json` 自动取，多架构构建不用逐个传参。
+换镜像源或临时取哈希时用 `--build-arg QQ_URL=` / `QQ_SHA256=` 覆盖。
+
+### 发布包
+
+release 上的包分三种：
+
+| 包 | 内容 |
+| --- | --- |
+| `docker-deploy.tar.gz` | 只含拉镜像所需：`docker-compose.yml`、`configs/bridge.env.example`、`docs/docker.md`、`README.md`、`LICENSE` |
+| `penguinfx-linux-*.tar.gz` | 原生工件（二进制、payload、脚本、compat 清单）加上 `Dockerfile`、`docker/`、`docker-compose.yml` |
+| `penguinfx-win32-x64.tar.gz` | 原生工件，不带 docker 构建文件 |
+
+`docker-deploy.tar.gz` 里的 `docker-compose.yml` 是拉镜像用的，`image` 在打包时已经填成
+当次 release 的 tag，解压后 `docker compose up -d` 直接跑。
+
+`penguinfx-linux-*.tar.gz` 里的是构建用的那份，带 `build:` 段。包里的 `Dockerfile` 直接复制
+已编译好的二进制，不重新编译，所以在包目录里 `docker compose build` 就能出镜像。
 
 ## 5. 首次登录
 
@@ -110,6 +130,7 @@ compose 里已经配好这几项，改动前先看清楚：
 
 | 配置 | 值 | 原因 |
 | --- | --- | --- |
+| `image` | `penguinfx:latest` | 本地构建的镜像；改用 ghcr 的镜像时把这一行换成 `ghcr.io/penguinrev/penguinfx:<tag>` |
 | `cap_add` | `SYS_PTRACE` | 注入要往目标进程写内存 |
 | `security_opt` | `seccomp=unconfined` | 默认 seccomp 会拦下注入 |
 | `shm_size` | `1gb` | Electron 需要更大的 `/dev/shm` |
